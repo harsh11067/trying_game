@@ -1,0 +1,29 @@
+<!doctype html><html><body style="margin:0;background:#888"><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+const q = new URLSearchParams(location.search);
+const file = q.get('m') || 'cow';
+const times = (q.get('t') || '0,2,4,6,8,10,12').split(',').map(Number);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c') }); r.setSize(1400, 400);
+const s = new THREE.Scene(); s.background = new THREE.Color('#9ab');
+s.add(new THREE.HemisphereLight('#fff', '#444', 2)); const d = new THREE.DirectionalLight('#fff', 2); d.position.set(3, 5, 4); s.add(d);
+const cam = new THREE.PerspectiveCamera(30, 3.5, 0.1, 100);
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const g = await L.loadAsync(`/models/${file}.glb`);
+const box = new THREE.Box3().setFromObject(g.scene); const size = box.getSize(new THREE.Vector3());
+const sc = (+(q.get('fit') || 1.6)) / (q.get('fith') ? size.y : Math.max(size.x, size.y, size.z));
+console.log('size', size.toArray().map(v=>v.toFixed(3)).join(','), 'clips', g.animations.map(a => a.name + ':' + a.duration.toFixed(2)).join(' '));
+times.forEach((t, i) => {
+  const m = SkeletonUtils.clone(g.scene); m.scale.setScalar(sc);
+  m.position.set((i - (times.length - 1) / 2) * 1.9, -box.min.y * sc, 0); m.rotation.y = q.get('side') ? Math.PI/2 : 0.6;
+  s.add(m);
+  const mx = new THREE.AnimationMixer(m); const clipName = q.get('clip');
+  const clip = clipName ? g.animations.find(a => a.name === clipName) : g.animations[0];
+  if (clip) { mx.clipAction(clip).play(); mx.update(t); }
+});
+cam.position.set(0, +(q.get('cy') || 1.4), +(q.get('cz') || 9.5)); cam.lookAt(0, +(q.get('ly') || 0.6), 0);
+r.render(s, cam); window.__ready = true;
+</script></body></html>

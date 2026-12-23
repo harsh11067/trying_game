@@ -1,0 +1,85 @@
+<!doctype html><html><body style="margin:0;background:#222;color:#ddd;font:12px monospace"><canvas id="c"></canvas><pre id="log"></pre>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { QuadGait, RIGS } from '/src/actors/quadgait.js';
+const q = new URLSearchParams(location.search);
+const sp = q.get('m') || 'cow';
+const LEN = { cow: 2.35, horse: 2.45 }[sp];
+const mode = q.get('mode') || 'walk';
+const cols = +(q.get('cols') || 4), rows = +(q.get('rows') || 2), TW = +(q.get('tw') || 400), TH = +(q.get('th') || 300);
+const view = q.get('view') || 'side';
+const zoom = +(q.get('zoom') || 1);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+r.setSize(cols * TW, rows * TH); r.setScissorTest(true); r.shadowMap.enabled = true;
+const s = new THREE.Scene(); s.background = new THREE.Color('#9fb3c4');
+s.add(new THREE.HemisphereLight('#fff', '#556', 1.6));
+const sun = new THREE.DirectionalLight('#fff', 2.2); sun.position.set(3, 8, 5); sun.castShadow = true;
+sun.shadow.camera.left = -4; sun.shadow.camera.right = 4; sun.shadow.camera.top = 4; sun.shadow.camera.bottom = -4; sun.shadow.mapSize.set(1024, 1024);
+s.add(sun); s.add(sun.target);
+const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g2 = cv.getContext('2d');
+g2.fillStyle = '#7c8a5c'; g2.fillRect(0, 0, 256, 256); g2.strokeStyle = '#4d5a36'; g2.lineWidth = 3;
+for (let i = 0; i <= 4; i++) { g2.beginPath(); g2.moveTo(i * 64, 0); g2.lineTo(i * 64, 256); g2.stroke(); g2.beginPath(); g2.moveTo(0, i * 64); g2.lineTo(256, i * 64); g2.stroke(); }
+const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(200, 200); tex.colorSpace = THREE.SRGBColorSpace;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ map: tex }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; s.add(ground);
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const gl = await L.loadAsync(`/models/${sp}.glb`);
+const model = SkeletonUtils.clone(gl.scene);
+const box = new THREE.Box3().setFromObject(gl.scene); const size = box.getSize(new THREE.Vector3());
+const sc = LEN / size.z; model.scale.multiplyScalar(sc); model.position.y = -box.min.y * sc;
+model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+const holder = new THREE.Group(); holder.add(model); s.add(holder);
+holder.rotation.y = Math.PI / 2;
+const mixer = new THREE.AnimationMixer(model);
+const act = mixer.clipAction(gl.animations[0]); act.play();
+const gait = new QuadGait(model, holder, RIGS[sp], (() => { let x = 7; return () => (x = (x * 16807) % 2147483647) / 2147483647; })());
+gait.reset(); mixer.update(0); gait.init();
+const markGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.004, 12);
+const markMat = { LF: '#e33', RF: '#f90', LH: '#33e', RH: '#0bd' };
+gait.onStep = (Lg, p) => { const m = new THREE.Mesh(markGeo, new THREE.MeshBasicMaterial({ color: markMat[Lg.id] })); m.position.set(p.x, 0.003, p.z); s.add(m); };
+const R = RIGS[sp];
+const speed = { walk: R.walkV, slow: R.walkV * 0.5, trot: R.trotV, graze: 0, idle: 0, look: 0 }[mode] ?? +mode;
+const dt = 1 / 60;
+let x = 0, v = 0;
+let slip = {}; const toeV = new THREE.Vector3();
+function step(target) {
+  v += (target - v) * (1 - Math.exp(-3 * dt));
+  x += v * dt; holder.position.x = x;
+  gait.reset(); mixer.update(dt);
+  gait.update(dt, { speed: v, ground: () => 0, graze: mode === 'graze' ? 1 : 0, look: mode === 'look' ? new THREE.Vector3(x + 1.5, 1.6, 3) : null });
+  model.updateMatrixWorld(true);
+  for (const Lg of gait.legs) if (Lg.state === 'stance') {
+    const p = Lg.T ? Lg.T.getWorldPosition(toeV) : gait.end(Lg, toeV);
+    const e = Math.hypot(p.x - Lg.planted.x, p.z - Lg.planted.z), ey = Math.abs(p.y - Lg.planted.y);
+    const S = (slip[Lg.id] ||= { xz: 0, y: 0, sh: 0, at: 0 });
+    S.xz = Math.max(S.xz, e); S.sh = Math.max(S.sh, Lg.short || 0);
+    if (ey > S.y) { S.y = ey; S.at = +((((gait.phase - gait.offset(Lg)) % 1) + 1) % 1).toFixed(2); }
+  }
+}
+for (let i = 0; i < 60 * 5; i++) step(speed);
+slip = {};
+const T = speed > 0.05 ? gait.T : 4;
+const N = cols * rows;
+const cam = new THREE.PerspectiveCamera(32 / zoom, TW / TH, 0.05, 100);
+let acc = 0;
+for (let k = 0; k < N; k++) {
+  const tgt = k * T / N;
+  while (acc < tgt) { step(speed); acc += dt; }
+  const c = k % cols, rr = Math.floor(k / cols);
+  const cx = holder.position.x;
+  if (view === 'side') { cam.position.set(cx, 0.85, 5.2); cam.lookAt(cx, zoom > 1 ? 0.45 : 0.75, 0); }
+  else if (view === 'gside') { cam.position.set(cx + 0.4, 0.7, 4.2); cam.lookAt(cx + 0.4, 0.55, 0); }
+  else if (view === 'front') { cam.position.set(cx + 5, 1.0, 1.4); cam.lookAt(cx, 0.6, 0); }
+  else { cam.position.set(cx - 2.6, 1.6, 3.6); cam.lookAt(cx + 0.2, 0.6, 0); }
+  sun.position.set(cx + 3, 8, 5); sun.target.position.set(cx, 0, 0);
+  r.setViewport(c * TW, (rows - 1 - rr) * TH, TW, TH); r.setScissor(c * TW, (rows - 1 - rr) * TH, TW, TH);
+  r.render(s, cam);
+}
+const fmt = Object.fromEntries(Object.entries(slip).map(([k, o]) => [k, `${o.xz.toFixed(3)}/${o.y.toFixed(3)}@${o.at} short${o.sh.toFixed(3)}`]));
+const txt = `${sp} ${mode} v=${v.toFixed(2)} T=${gait.T.toFixed(2)} duty=${gait.duty.toFixed(2)} stride=${(v * gait.T).toFixed(2)} legLen=${gait.legLen.toFixed(2)} slip=${JSON.stringify(fmt)}`;
+document.getElementById('log').textContent = txt; console.log(txt);
+window.__ready = true;
+</script></body></html>

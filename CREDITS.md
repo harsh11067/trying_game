@@ -1,0 +1,75 @@
+# Credits
+
+Yūgure is a personal, non-commercial project. This file lists every third-party asset in it. The
+same list appears in the game: press **B** for About. The list lives in `src/data/credits.js`, so add
+an entry there and here whenever a new asset goes in.
+
+## 3D models
+
+| Asset | Author | Licence | Notes |
+|---|---|---|---|
+| Realistic cow | iRahulRajput | CC-BY 4.0 | Sketchfab. Animated with the model's own clips, plus procedural leg bones in code |
+| Painted horse (rigged) | **Not yet confirmed** | **Unknown** | From a Sketchfab download. The archive did not include the author's name or licence. See open questions |
+| Deer & Stag (animated) | Quaternius | CC0 | From the Ultimate Animated Animals pack |
+| Cowboy (player character) | cowboy.zip you supplied ("Perso", made in Blender, French texture names), author unknown | unconfirmed | No rig in the original: a Mixamo-style skeleton, region-gated skin weights and 1–2K textures were added in Blender. The procedural gait drives it through `src/actors/retarget.js` |
+| Cowboy motions (20 clips) | Adobe Mixamo: its auto-rig of the cowboy plus 20 animations, which you downloaded as FBX | Mixamo terms of use (royalty-free in projects; the raw files may not be redistributed on their own) | `work/build_motions.mjs` turns them into `public/models/cowboy_anim.glb`; `src/actors/rig.js` blends them over the procedural gait |
+| Black bear (animated) | Sketchfab upload "Bear Animated (cel shading)", author unknown | unconfirmed | Converted to glTF with its walk/run/idle clips, decimated and given 1K textures in Blender |
+| Hummingbird (flying) | Sketchfab upload "Flying hummingbird", author unknown | unconfirmed | Converted and decimated in Blender; hovers at the blossom and orchard trees in spring and summer |
+| Old barn (photo scan) | Sketchfab upload "The free cars barn", author unknown | unconfirmed | Decimated from about 1M to 7.6k triangles with 2K textures in Blender |
+| Grey heron | Made for this project | — | Modelled and rigged in Blender (`work/blender/heron_build.py`) |
+| Treehouse room: furniture, lining, stove, hearth, curtains… with baked occlusion and detail textures | Made for this project | — | Modelled by script in Unreal Engine 5.9 with Geometry Script (`work/unreal/`), exported to glTF; Unreal baked the occlusion maps and rendered the grain, weave and quilt textures from procedural material graphs. No Epic or Fab content. The painting on the wall is your image "Cozy Japanese Countryside at Sunset" |
+| The lantern works (brick mill, machines, roof, yard) and the summit lookout pavilion, with baked occlusion and brick and concrete textures | Made for this project | — | Modelled by script in Unreal Engine 5.9 with Geometry Script (`work/unreal/factory.py`, `pavilion.py`), exported to glTF. No Epic or Fab content |
+| Trail and summit props (markers, signposts, tōrō, boulders, cairn, log bench, campfire, steps) and the works' yard props | Made for this project | — | Modelled by script in Blender 5.3 over the Blender MCP connection, weathered in vertex colours |
+| Eurasian robin | Nestaeric | CC-BY 4.0 | Sketchfab |
+| Camp table, picnic, bucket, boulders, wildflower atlas | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Pieces cut from the diorama in Blender. The boulders were subdivided and displaced, and the log stools were modelled for this project |
+| Big old tree | Sketchfab upload "Low poly big old tree", author unknown | unconfirmed | Trunk decimated from 28.5k to 4.2k triangles in Blender. The leaf cards are recoloured by season in the shader |
+| Ponderosa pines | Sketchfab upload "Pine forest at sunset", author unknown (trees made with Florasynth) | unconfirmed | Three mature trees and two young ones were taken from the stand. Their branches were decimated in Blender |
+| Photo grass clumps (field grass, sedges, rushes) | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Its grass sprite atlas, recombined with the opacity map into `public/textures/grass_atlas.webp` (`work/build_grass_atlas.py`) and re-tinted per season in the shader |
+| Grass blades, strands and lush ground texture | Sketchfab upload "Pine forest at sunset", author unknown | unconfirmed | Blade textures packed into the same atlas; its grass photo is tiled (anti-tiling, re-tinted) under the meadows as `public/textures/grass_ground.jpg` |
+
+Other models added later by the wildlife work (more birds and animals) are listed in
+`src/data/credits.js` as they go in. Mirror them here.
+
+## Type
+
+| Font | Designer | Licence |
+|---|---|---|
+| [Shippori Mincho](https://github.com/fontdasu/ShipporiMincho) | FONTDASU (The Shippori Mincho Project Authors) | SIL Open Font License 1.1 |
+| [Zen Kaku Gothic New](https://github.com/googlefonts/zen-kakugothic) | Yoshimichi Ohira | SIL Open Font License 1.1 |
+
+Both are self-hosted through the `@fontsource` npm packages, and only the Latin subsets load. The 夕暮れ
+on the title is a three-glyph subset of Shippori Mincho, made with fonttools and stored at
+`src/ui/fonts/yugure-kanji.woff2`. Its licence is copied next to it. Under the OFL a subset is a
+Modified Version, so it is served under a different family name ("Yugure Kanji") and not the reserved
+name.
+
+## Software
+
+| | | |
+|---|---|---|
+| [three.js](https://threejs.org) | three.js authors | MIT |
+| [Vite](https://vite.dev) | Vite team | MIT (build tool) |
+| [Blender](https://www.blender.org) | Blender Foundation | GPL (a tool, used to prepare and convert models; none of its code ships) |
+| [Unreal Engine 5.9](https://www.unrealengine.com) | Epic Games | Unreal Engine EULA (a tool, used to model and export the room's furniture, the lantern works and the summit pavilion; no engine code or Epic content ships) |
+| glTF Transform, FBX2glTF | their authors | MIT / BSD (build tools) |
+
+## Your own music
+
+The Spotify and YouTube players in the **P** panel are the services' official embeds. Nothing from
+them is bundled. They load only when you paste a link, and their terms apply.
+
+## Made in code for this project
+
+Everything not listed above is generated procedurally: the terrain, sky, clouds, stars, lake and
+ice, mountains, grass and flowers, every tree, the treehouse, huts, lanterns, fence and dock, the
+wanderer and their animation, the birds' flocking, petals, rain, snow, smoke and fireflies. Every
+sound is synthesised too: wind, rain, water, birdsong, crickets, footsteps and the music.
+
+## Open questions
+
+- **Painted horse: author and licence unconfirmed.** Find the original Sketchfab page, then fill in
+  the author and licence here and in `src/data/credits.js`. If the licence turns out to be anything
+  other than CC0, CC-BY or similar, replace the model.
+- Some model files were converted or cleaned up in Blender. If a model was meaningfully changed, the
+  CC-BY licence asks for that to be noted. Add "modified" to its note when that applies.
+- Assets that were looked at but left out are not in the game and are not listed.

@@ -1,0 +1,11 @@
+globalThis.document = { createElement: () => ({ getContext: () => new Proxy({}, { get: (t, k) => (k === 'createLinearGradient' || k === 'createRadialGradient') ? () => ({ addColorStop() {} }) : (typeof k === 'string' && k.startsWith('get')) ? () => ({ data: new Uint8ClampedArray(4) }) : () => {}, set: () => true }), width: 0, height: 0 }) };
+const THREE = await import('three');
+const { Wanderer } = await import('/home/hash/game/src/actors/wanderer.js');
+const w = new Wanderer(); w.setMode('lie');
+let t = 0; const dt = 1 / 60;
+for (; t < 7; t += dt) w.update(dt, t, {});
+w.root.updateMatrixWorld(true);
+const box = new THREE.Box3().setFromObject(w.root);
+console.log('bodyRot', w.body.rotation.x.toFixed(3), 'bodyPos', w.body.position.toArray().map(v => v.toFixed(3)), 'box', box.min.toArray().map(v => v.toFixed(2)), box.max.toArray().map(v => v.toFixed(2)));
+let nan = 0; w.root.traverse(o => { for (const v of [o.position.x, o.position.y, o.rotation.x, o.rotation.y, o.rotation.z, o.scale.x]) if (!Number.isFinite(v)) nan++; });
+console.log('non-finite', nan);

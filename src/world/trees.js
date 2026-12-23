@@ -1,0 +1,336 @@
+// Procedural broadleaf / blossom trees: recursive tapered branches + painterly canopy cards.
+// One generator builds the cherry trees, the peach orchard, the shoreline sitting tree
+// and the giant treehouse tree.
+import * as THREE from 'three';
+import { mulberry32 } from '../core/noise.js';
+
+const V3 = THREE.Vector3;
+
+// ---------------------------------------------------------------- shared textures
+let _tex = null;
+export function canopyTextures() {
+  if (_tex) return _tex;
+  const make = (draw) => {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const g = c.getContext('2d'); draw(g);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+    return t;
+  };
+  const rnd = mulberry32(3);
+  // blossoms: lots of little 5-petal flowers; red channel = brightness, green = centre
+  const petals = make((g) => {
+    g.clearRect(0, 0, 256, 256);
+    for (let i = 0; i < 150; i++) {
+      const r = Math.hypot(rnd() - 0.5, rnd() - 0.5);
+      const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 105;
+      const x = 128 + Math.cos(a) * rr, y = 128 + Math.sin(a) * rr;
+      const s = 5 + rnd() * 7 * (1 - rr / 160);
+      const b = Math.floor(150 + rnd() * 105);
+      g.fillStyle = `rgba(${b},40,0,1)`;
+      for (let p = 0; p < 5; p++) {
+        const pa = (p / 5) * Math.PI * 2 + r;
+        g.beginPath(); g.ellipse(x + Math.cos(pa) * s * 0.55, y + Math.sin(pa) * s * 0.55, s * 0.55, s * 0.38, pa, 0, Math.PI * 2); g.fill();
+      }
+      g.fillStyle = 'rgba(80,255,0,1)'; g.beginPath(); g.arc(x, y, s * 0.22, 0, Math.PI * 2); g.fill();
+    }
+  });
+  // leaves: twigs of alternate, pointed leaves. Red = leaf brightness (picks between the two
+  // season leaf colours), green = shading (darker at the leaf base, the midrib lighter, edges
+  // darker), alpha = cut-out. Gaps between twigs let the sky through so crowns don't read as blobs.
+  const leaves = (() => {
+    const N = 512, c = document.createElement('canvas'); c.width = c.height = N;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, N, N);
+    const leaf = (x, y, ang, len) => {
+      const R = Math.floor(90 + rnd() * 165), w = len * (0.36 + rnd() * 0.1);
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const P = (u, v) => [x + ca * u - sa * v, y + sa * u + ca * v];
+      const grad = g.createLinearGradient(x, y, ...P(len, 0));
+      grad.addColorStop(0, `rgb(${R},120,0)`); grad.addColorStop(0.55, `rgb(${R},215,0)`); grad.addColorStop(1, `rgb(${R},255,0)`);
+      g.fillStyle = grad;
+      g.beginPath(); g.moveTo(...P(0, 0));
+      g.bezierCurveTo(...P(len * 0.25, w * 0.9), ...P(len * 0.7, w * 0.75), ...P(len, 0));
+      g.bezierCurveTo(...P(len * 0.7, -w * 0.75), ...P(len * 0.25, -w * 0.9), ...P(0, 0));
+      g.fill();
+      g.strokeStyle = `rgb(${R},95,0)`; g.lineWidth = 1; g.stroke();
+      g.strokeStyle = `rgb(${Math.min(255, R + 30)},255,0)`; g.lineWidth = 1.1;
+      g.beginPath(); g.moveTo(...P(len * 0.05, 0)); g.lineTo(...P(len * 0.9, 0)); g.stroke();
+    };
+    const twigs = 9;
+    for (let t = 0; t < twigs; t++) {
+      // twigs fan out from a point below the centre, curving as they go
+      const a0 = -Math.PI / 2 + (t / (twigs - 1) - 0.5) * 2.6 + (rnd() - 0.5) * 0.25;
+      let x = N / 2 + (rnd() - 0.5) * 30, y = N * 0.78 + (rnd() - 0.5) * 20, a = a0;
+      const L = N * (0.3 + rnd() * 0.14), steps = 14;
+      const pts = [[x, y]];
+      for (let i = 0; i < steps; i++) { a += (rnd() - 0.5) * 0.18; x += Math.cos(a) * L / steps; y += Math.sin(a) * L / steps; pts.push([x, y]); }
+      g.strokeStyle = 'rgba(60,70,0,1)'; g.lineWidth = 2.2; g.lineCap = 'round';
+      g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.stroke();
+      for (let i = 2; i < pts.length; i++) {
+        const [px, py] = pts[i], side = i % 2 ? 1 : -1;
+        const along = i / pts.length;
+        const da = Math.atan2(py - pts[i - 1][1], px - pts[i - 1][0]);
+        leaf(px, py, da + side * (0.55 + rnd() * 0.4), (26 + rnd() * 16) * (0.75 + 0.35 * Math.sin(along * Math.PI)));
+      }
+      const [ex, ey] = pts[pts.length - 1];
+      leaf(ex, ey, a, 30 + rnd() * 10);
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4;
+    return t;
+  })();
+  // bark: vertical fibrous streaks
+  const bark = make((g) => {
+    g.fillStyle = '#7a6a5c'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 380; i++) {
+      const x = rnd() * 256, w = 1 + rnd() * 3, l = 20 + rnd() * 90, y = rnd() * 256;
+      const v = Math.floor(60 + rnd() * 90);
+      g.fillStyle = `rgba(${v},${v * 0.88},${v * 0.78},0.55)`;
+      g.fillRect(x, y, w, l); g.fillRect(x, y - 256, w, l);
+    }
+    for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(40,30,25,0.5)'; g.fillRect(0, rnd() * 256, 256, 1 + rnd() * 2); }
+  });
+  bark.colorSpace = THREE.SRGBColorSpace; bark.wrapS = bark.wrapT = THREE.RepeatWrapping;
+  _tex = { petals, leaves, bark };
+  return _tex;
+}
+
+// ---------------------------------------------------------------- shared materials (season-driven)
+export const treeUniforms = {
+  uTime: { value: 0 }, uWind: { value: 0.5 },
+  uLeafA: { value: new THREE.Color('#f2a7c3') }, uLeafB: { value: new THREE.Color('#ffd6e4') },
+  uLeafy: { value: 0 }, uBare: { value: 0 }, uSnow: { value: 0 },
+  uLift: { value: new THREE.Color(0.2, 0.18, 0.2) }, uSunV: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color(1, 0.8, 0.6) },
+};
+
+function barkMaterial() {
+  const tex = canopyTextures();
+  const m = new THREE.MeshStandardMaterial({ map: tex.bark, vertexColors: true, roughness: 0.95 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, treeUniforms);
+    sh.uniforms.uShake = m.userData.uShake;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uWind, uShake; varying vec3 vWN;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float hgt = max(transformed.y - 2.0, 0.0);
+        float sway = (sin(uTime * 0.9 + transformed.x * 0.15) * 0.02 * uWind + sin(uTime * 14.0) * uShake * 0.012) * hgt;
+        transformed.x += sway; transformed.z += sway * 0.6;`)
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSnow; varying vec3 vWN;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92,0.94,0.97), uSnow * smoothstep(0.35, 0.8, vWN.y));`);
+  };
+  m.userData.uShake = { value: 0 };
+  return m;
+}
+
+function canopyMaterial(kind = 'blossom') {
+  const tex = canopyTextures();
+  const m = new THREE.MeshStandardMaterial({
+    map: tex.petals, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, transparent: false,
+  });
+  m.alphaToCoverage = true;
+  m.userData.uShake = { value: 0 };
+  m.userData.uTint = { value: new THREE.Color(1, 1, 1) };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, treeUniforms);
+    sh.uniforms.uShake = m.userData.uShake;
+    sh.uniforms.uTint = m.userData.uTint;
+    sh.uniforms.tLeaves = { value: tex.leaves };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uWind, uShake, uBare; attribute float aPhase; varying float vPhase;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float ph = aPhase * 6.2831;
+        vec3 sway = vec3(sin(uTime * 1.7 + ph), sin(uTime * 2.3 + ph * 1.3) * 0.5, cos(uTime * 1.3 + ph)) * (0.06 + 0.14 * uWind);
+        sway += vec3(sin(uTime * 23.0 + ph * 3.0), cos(uTime * 19.0 + ph * 2.0), sin(uTime * 17.0 + ph)) * uShake * 0.18;
+        float hgt = max(transformed.y - 2.0, 0.0) * 0.05;
+        transformed += sway * (0.6 + hgt);
+        transformed.x += sin(uTime * 0.9 + transformed.x * 0.15) * 0.02 * uWind * max(transformed.y - 2.0, 0.0);
+        transformed *= 1.0 - uBare;
+        vPhase = aPhase;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uLeafA, uLeafB, uTint, uLift, uSunV, uSunC; uniform float uLeafy, uSnow; uniform sampler2D tLeaves; varying float vPhase;')
+      .replace('#include <map_fragment>', `
+        vec4 tp = texture2D(map, vMapUv);
+        vec4 tl = texture2D(tLeaves, vMapUv);
+        float alphaC = mix(tp.a, tl.a, uLeafy);
+        float bright = mix(tp.r, tl.r, uLeafy);
+        vec3 c = mix(uLeafA, uLeafB, bright) * uTint;
+        c *= 0.82 + 0.3 * vPhase;
+        c *= mix(1.0, 0.5 + 0.55 * tl.g, uLeafy);     // leaf shading baked in the green channel
+        c = mix(c, vec3(1.0, 0.92, 0.6), tp.g * (1.0 - uLeafy) * 0.6);
+        c = mix(c, vec3(0.95,0.97,1.0), uSnow * 0.5);
+        diffuseColor.rgb *= c;
+        // keep crowns full in the distance: mip averaging would otherwise thin the cut-out
+        vec2 tsz = vMapUv * 384.0;
+        float mip = max(0.0, 0.5 * log2(max(dot(dFdx(tsz), dFdx(tsz)), dot(dFdy(tsz), dFdy(tsz)))));
+        diffuseColor.a *= alphaC * (1.0 + mip * 0.25);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // petals are thin: light leaks through them, so the shaded side of a canopy never goes dead
+        vec3 viewSun = normalize((viewMatrix * vec4(uSunV, 0.0)).xyz);
+        float thru = pow(max(dot(normalize(vViewPosition), viewSun), 0.0), 4.0);
+        totalEmissiveRadiance += diffuseColor.rgb * (uLift * (0.75 + 0.5 * vPhase) + uSunC * thru * 0.22);`);
+  };
+  return m;
+}
+
+let _depthMat = null;
+function canopyDepthMaterial() {
+  if (_depthMat) return _depthMat;
+  _depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: canopyTextures().petals, alphaTest: 0.45, side: THREE.DoubleSide });
+  return _depthMat;
+}
+
+// ---------------------------------------------------------------- generator
+export function growTree(seed, o) {
+  const rnd = mulberry32(seed);
+  const opts = Object.assign({
+    trunkLen: 3.2, trunkRad: 0.28, maxDepth: 4, trunkSplits: 3, lenRatio: 0.72, radRatio: 0.62,
+    spread: [0.55, 0.7, 0.75, 0.8, 0.8], wobble: 0.35, upTend: 0.08, droop: 0.0,
+    cardsPerTip: 5, cardSize: 1.9, cardSpread: 1.1, lean: 0.12, extraBranches: [],
+  }, o);
+  const branches = [], tips = [];
+  const up = new V3(0, 1, 0);
+
+  function grow(start, dir, length, radius, depth) {
+    const segs = depth === 0 ? 6 : depth === 1 ? 5 : 3;
+    const pts = [start.clone()], radii = [radius];
+    let p = start.clone(); const d = dir.clone();
+    for (let i = 1; i <= segs; i++) {
+      d.x += (rnd() - 0.5) * opts.wobble; d.z += (rnd() - 0.5) * opts.wobble;
+      d.y += (rnd() - 0.5) * opts.wobble * 0.4 + opts.upTend - opts.droop * depth * 0.1;
+      d.normalize();
+      p = p.clone().addScaledVector(d, length / segs);
+      pts.push(p); radii.push(radius * (1 - 0.45 * (i / segs)));
+    }
+    branches.push({ pts, radii, depth });
+    if (depth >= opts.maxDepth) { tips.push({ p: p.clone(), d: d.clone(), depth }); return; }
+    if (depth >= opts.maxDepth - 1) tips.push({ p: pts[Math.floor(segs / 2)].clone(), d: d.clone(), depth, small: true });
+    const n = depth === 0 ? opts.trunkSplits : 2 + (rnd() < 0.55 ? 1 : 0);
+    const az0 = rnd() * Math.PI * 2;
+    for (let c = 0; c < n; c++) {
+      const at = depth === 0 ? 1 : c === 0 ? 1 : 0.5 + rnd() * 0.45;
+      const idx = Math.min(segs, Math.max(1, Math.round(at * segs)));
+      const az = az0 + (c / n) * Math.PI * 2 + (rnd() - 0.5) * 0.7;
+      const spread = opts.spread[Math.min(depth, opts.spread.length - 1)] * (0.75 + rnd() * 0.5);
+      // build a perpendicular basis around the parent direction
+      const t = d.clone();
+      const a = Math.abs(t.y) < 0.9 ? up : new V3(1, 0, 0);
+      const nn = new V3().crossVectors(t, a).normalize();
+      const bb = new V3().crossVectors(t, nn).normalize();
+      const side = nn.multiplyScalar(Math.cos(az)).add(bb.multiplyScalar(Math.sin(az)));
+      const nd = t.multiplyScalar(Math.cos(spread)).add(side.multiplyScalar(Math.sin(spread))).normalize();
+      if (depth === 0) nd.y = Math.max(nd.y, 0.35);
+      grow(pts[idx], nd.normalize(), length * opts.lenRatio * (0.8 + rnd() * 0.4), radii[idx] * opts.radRatio, depth + 1);
+    }
+  }
+  const lean = new V3((rnd() - 0.5) * opts.lean, 1, (rnd() - 0.5) * opts.lean).normalize();
+  grow(new V3(0, -0.4, 0), lean, opts.trunkLen + 0.4, opts.trunkRad, 0);
+  // explicit extra limbs (e.g. a sitting branch)
+  for (const eb of opts.extraBranches) {
+    const pts = eb.pts.map((p) => new V3(...p));
+    branches.push({ pts, radii: eb.radii, depth: 1 });
+    const last = pts[pts.length - 1];
+    if (!eb.noTip) tips.push({ p: last.clone(), d: new V3().subVectors(last, pts[pts.length - 2]).normalize(), depth: 3, small: !!eb.smallTip });
+  }
+  return { branches, tips, rnd, opts };
+}
+
+function tubeGeometry(branches, colorFn) {
+  const pos = [], nor = [], uv = [], col = [], idx = [];
+  const up = new V3(0, 1, 0);
+  for (const b of branches) {
+    const radial = b.depth === 0 ? 12 : b.depth === 1 ? 8 : 5;
+    const base = pos.length / 3;
+    let vAcc = 0;
+    for (let i = 0; i < b.pts.length; i++) {
+      const p = b.pts[i];
+      const t = i < b.pts.length - 1 ? new V3().subVectors(b.pts[i + 1], p) : new V3().subVectors(p, b.pts[i - 1]);
+      if (i > 0) vAcc += b.pts[i].distanceTo(b.pts[i - 1]);
+      t.normalize();
+      const a = Math.abs(t.y) < 0.95 ? up : new V3(1, 0, 0);
+      const n = new V3().crossVectors(t, a).normalize();
+      const bn = new V3().crossVectors(t, n).normalize();
+      let r = b.radii[i];
+      if (b.depth === 0 && i === 0) r *= 1.55; // root flare
+      for (let k = 0; k <= radial; k++) {
+        const ang = (k / radial) * Math.PI * 2;
+        const dir = n.clone().multiplyScalar(Math.cos(ang)).add(bn.clone().multiplyScalar(Math.sin(ang)));
+        const bump = 1 + 0.08 * Math.sin(ang * 3 + i * 1.7);
+        pos.push(p.x + dir.x * r * bump, p.y + dir.y * r * bump, p.z + dir.z * r * bump);
+        nor.push(dir.x, dir.y, dir.z);
+        uv.push(k / radial * Math.max(1, Math.round(r * 6)), vAcc * 0.6);
+        const c = colorFn(b.depth, i / (b.pts.length - 1));
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let i = 0; i < b.pts.length - 1; i++) for (let k = 0; k < radial; k++) {
+      const a = base + i * (radial + 1) + k, c = a + radial + 1;
+      idx.push(a, c, a + 1, a + 1, c, c + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+function canopyGeometry(tree, center) {
+  const { tips, rnd, opts } = tree;
+  const pos = [], nor = [], uv = [], ph = [], idx = [];
+  const tmp = new V3(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+  for (const tip of tips) {
+    const n = tip.small ? Math.ceil(opts.cardsPerTip * 0.5) : opts.cardsPerTip;
+    for (let c = 0; c < n; c++) {
+      const s = opts.cardSize * (0.7 + rnd() * 0.6) * (tip.small ? 0.8 : 1);
+      const off = new V3((rnd() - 0.5), (rnd() - 0.35) * 0.8, (rnd() - 0.5)).multiplyScalar(opts.cardSpread * 2);
+      const cp = tip.p.clone().add(off);
+      e.set(rnd() * Math.PI, rnd() * Math.PI, rnd() * Math.PI); q.setFromEuler(e);
+      const outward = tmp.subVectors(cp, center).normalize();
+      const nrm = outward.clone().multiplyScalar(0.75).add(new V3(0, 0.45, 0)).normalize();
+      const base = pos.length / 3;
+      const phase = rnd();
+      for (const [x, y] of corners) {
+        const v = new V3(x * s, y * s, 0).applyQuaternion(q).add(cp);
+        pos.push(v.x, v.y, v.z); nor.push(nrm.x, nrm.y, nrm.z); uv.push(x + 0.5, y + 0.5); ph.push(phase);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aPhase', new THREE.Float32BufferAttribute(ph, 1));
+  g.setIndex(idx);
+  return g;
+}
+
+// Build a complete tree object. Returns { group, tips, bark, canopy, setShake(v) }.
+export function makeBlossomTree(seed, opts = {}) {
+  const tree = growTree(seed, opts);
+  const barkCol = new THREE.Color(opts.barkColor || '#5a4636');
+  const colorFn = (depth, t) => barkCol.clone().multiplyScalar(0.75 + 0.25 * Math.min(1, depth * 0.3 + t * 0.2));
+  const bark = new THREE.Mesh(tubeGeometry(tree.branches, colorFn), opts.barkMaterial || barkMaterial());
+  bark.castShadow = true; bark.receiveShadow = true;
+  // canopy centre = average of tips
+  const center = new V3();
+  for (const t of tree.tips) center.add(t.p);
+  center.divideScalar(Math.max(1, tree.tips.length));
+  const canopy = new THREE.Mesh(canopyGeometry(tree, center), opts.canopyMaterial || canopyMaterial());
+  canopy.castShadow = true; canopy.receiveShadow = true;
+  canopy.customDepthMaterial = canopyDepthMaterial();
+  const group = new THREE.Group();
+  group.add(bark, canopy);
+  const obj = {
+    group, bark, canopy, tips: tree.tips, center, tree,
+    setShake(v) { bark.material.userData.uShake.value = v; canopy.material.userData.uShake.value = v; },
+  };
+  return obj;
+}
+
+export { barkMaterial, canopyMaterial };

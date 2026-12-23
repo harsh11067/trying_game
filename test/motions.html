@@ -1,0 +1,42 @@
+<!doctype html><html><body style="margin:0;background:#888"><canvas id="c"></canvas>
+<script type="module">
+// Contact sheet of the Mixamo motions on the cowboy: one figure per clip at ?f=fraction (default 0.5),
+// textured with cowboy.glb's materials. Figures face the camera (+z); a red stick marks +z on the ground.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || 1600), H = +(q.get('h') || 900), F = +(q.get('f') ?? 0.5);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(W, H);
+r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#9fb2c2');
+scene.add(new THREE.HemisphereLight('#e6ecff', '#5a5040', 2.0)); const d = new THREE.DirectionalLight('#fff1dd', 2.6); d.position.set(3, 6, 8); scene.add(d);
+const L = new GLTFLoader();
+const [anim, look] = await Promise.all([L.loadAsync('/models/cowboy_anim.glb'), L.loadAsync('/models/cowboy.glb')]);
+const mats = {}; look.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) mats[m.name] = m; });
+const strip = q.get('strip'), N = +(q.get('n') || 6);
+const names = strip ? Array(N).fill(strip) : (q.get('clips') || anim.animations.map((c) => c.name).join(',')).split(',');
+const cols = strip ? N : Math.ceil(Math.sqrt(names.length * 1.8)), sp = strip ? 1.9 : 2.4;
+const info = [];
+names.forEach((n, i) => {
+  const clip = anim.animations.find((c) => c.name === n); if (!clip) return;
+  const m = SkeletonUtils.clone(anim.scene);
+  m.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.material = [].concat(o.material).map((x) => mats[x.name] || x); if (o.material.length === 1) o.material = o.material[0]; } });
+  m.scale.setScalar(0.0118);
+  const x = (i % cols - (cols - 1) / 2) * sp, z = -Math.floor(i / cols) * sp * 1.4;
+  m.position.set(x, 0, z); if (strip) m.rotation.y = Math.PI / 2; scene.add(m);
+  const mixer = new THREE.AnimationMixer(m); const a = mixer.clipAction(clip); a.play(); mixer.setTime(clip.duration * (strip ? i / (N - 1) : F));
+  const stick = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.6), new THREE.MeshBasicMaterial({ color: '#c03030' })); stick.position.set(x, 0.01, z + 0.5); scene.add(stick);
+  const hips = m.getObjectByName('mixamorigHips'); m.updateMatrixWorld(true);
+  const hp = new THREE.Vector3().setFromMatrixPosition(hips.matrixWorld);
+  info.push(`${n}: hips (${(hp.x - x).toFixed(2)}, ${hp.y.toFixed(2)}, ${(hp.z - z).toFixed(2)})`);
+});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#5d6b45' })); ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const rows = Math.ceil(names.length / cols);
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 300);
+if (q.has('cam')) { const v = q.get('cam').split(',').map(Number); cam.position.set(v[0], v[1], v[2]); cam.lookAt(v[3], v[4], v[5]); }
+else { cam.position.set(cols * 0.9, 3.4 + rows * 0.6, 5 + rows * 2.6); cam.lookAt(0, 0.5, -(rows - 1) * sp * 0.7); }
+r.render(scene, cam);
+console.log('INFO ' + info.join(' | '));
+window.__ready = true;
+</script></body></html>

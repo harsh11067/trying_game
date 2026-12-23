@@ -1,0 +1,50 @@
+<!doctype html><html><body style="margin:0;background:#888"><canvas id="c"></canvas>
+<script type="module">
+// Retarget check: each column poses the procedural Wanderer (left, ghosted) and drives a rigged
+// model (right) from it with HumanRetarget. ?model=/path.glb picks the rig (default test mannequin).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { Wanderer } from '/src/actors/wanderer.js';
+import { HumanRetarget } from '/src/actors/retarget.js';
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || 1600), H = +(q.get('h') || 420);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(W, H);
+r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#9fb2c2');
+scene.add(new THREE.HemisphereLight('#e6ecff', '#5a5040', 1.7)); const d = new THREE.DirectionalLight('#fff1dd', 2.4); d.position.set(3, 5, 6); scene.add(d);
+const ground = new THREE.Mesh(new THREE.BoxGeometry(60, 0.02, 6), new THREE.MeshStandardMaterial({ color: '#5d6b45' })); ground.position.y = -0.01; scene.add(ground);
+const gltf = await new GLTFLoader().loadAsync(q.get('model') || '/work/blender/out/testman.glb');
+const poses = (q.get('poses') || 'rest,walk0,walk1,walk2,run0,fish,sit,lie').split(',');
+const sp = 2.2, info = [];
+poses.forEach((pose, i) => {
+  const w = new Wanderer();
+  const x = (i - (poses.length - 1) / 2) * sp;
+  w.root.position.set(x - 0.45, 0, 0); w.root.rotation.y = Math.PI / 2;
+  scene.add(w.root);
+  w.root.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.35; } });
+  const dt = 1 / 60; let t = 0;
+  const run = (secs) => { for (let k = 0; k < secs; k += dt) { w.update(dt, t, {}); t += dt; } };
+  if (pose.startsWith('walk') || pose.startsWith('run')) { const run_ = pose.startsWith('run'); w.setMode('move'); w.speed = run_ ? 5.4 : 1.85; run(2 + +pose.slice(-1) * 0.18); }
+  else if (pose === 'fish') { w.setMode('fish'); w.fishSeat = 'ground'; w.fishState = 'reel'; w.reelTension = 0.7; run(3); }
+  else if (pose === 'sit') { w.setMode('sit'); run(3); }
+  else if (pose === 'lie') { w.setMode('lie'); run(6); }
+  else { w.setMode('idle'); run(0.1); }
+  const model = SkeletonUtils.clone(gltf.scene);
+  scene.add(model);
+  const rt = new HumanRetarget(w, model);
+  // drive the model from a twin wanderer standing 0.9 m to the right
+  const twinRoot = w.root.position.clone();
+  w.root.position.x += 0.9; w.root.updateMatrixWorld(true);
+  rt.update();
+  w.root.position.copy(twinRoot); w.root.updateMatrixWorld(true);
+  info.push({ pose, ok: rt.ok, scale: rt.scale?.toFixed(3), bones: Object.keys(rt.bones).length });
+});
+const cam = new THREE.PerspectiveCamera(22, W / H, 0.1, 200);
+const span = poses.length * sp;
+cam.position.set(0, 1.6, (span / 2) / Math.tan(THREE.MathUtils.degToRad(11)) / (W / H) * 1.1 + 2);
+cam.lookAt(0, 0.8, 0);
+r.render(scene, cam);
+window.__info = info; console.log('INFO ' + JSON.stringify(info)); window.__ready = true;
+document.title = 'done';
+</script></body></html>

@@ -1,0 +1,17 @@
+<!doctype html><html><body><script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+const q = new URLSearchParams(location.search);
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const g = await L.loadAsync(`/models/${q.get('m')}.glb`);
+const len = +q.get('len');
+const box = new THREE.Box3().setFromObject(g.scene); const size = box.getSize(new THREE.Vector3());
+const sc = len / size.z; g.scene.scale.multiplyScalar(sc); g.scene.position.y = -box.min.y * sc;
+g.scene.updateMatrixWorld(true);
+const re = new RegExp(q.get('re') || '.', 'i'); const out = [];
+const v = new THREE.Vector3(), qq = new THREE.Quaternion();
+g.scene.traverse((o) => { if (o.isBone && re.test(o.name)) { o.getWorldPosition(v); o.getWorldQuaternion(qq); const yax = new THREE.Vector3(0,1,0).applyQuaternion(qq); const xax = new THREE.Vector3(1,0,0).applyQuaternion(qq); const zax = new THREE.Vector3(0,0,1).applyQuaternion(qq);
+  out.push(`${o.name.padEnd(34)} p=${v.toArray().map(x=>x.toFixed(3)).join(',')}  X=${xax.toArray().map(x=>x.toFixed(2)).join(',')} Y=${yax.toArray().map(x=>x.toFixed(2)).join(',')} Z=${zax.toArray().map(x=>x.toFixed(2)).join(',')}`); } });
+window.__out = out.join('\n'); window.__ready = true;
+</script></body></html>

@@ -1,0 +1,77 @@
+<!doctype html><html><body style="margin:0;background:#888"><canvas id="c"></canvas>
+<script type="module">
+// Side-view frame strips: walk cycle, run cycle, seated fishing poses, idle fidgets.
+import * as THREE from 'three';
+import { Wanderer } from '/src/actors/wanderer.js';
+const q = new URLSearchParams(location.search);
+const W = 1600, H = 900;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(W, H);
+r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.autoClear = false;
+const s = new THREE.Scene(); s.background = new THREE.Color('#9fb2c2');
+s.add(new THREE.HemisphereLight('#e6ecff', '#5a5040', 1.7)); const d = new THREE.DirectionalLight('#fff1dd', 2.4); d.position.set(3, 5, 6); s.add(d);
+const rows = [
+  { label: 'walk', speed: 1.85, n: 8 },
+  { label: 'run', speed: 5.4, n: 8 },
+  { label: 'fish', n: 6 },
+  { label: 'idle', n: 6 },
+  { label: 'lie', n: 4 },
+];
+{ const only = new URLSearchParams(location.search).get('only'); if (only) rows.splice(0, rows.length, ...rows.filter((r) => r.label === only)); }
+const rowH = H / rows.length;
+rows.forEach((row, ri) => {
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(ri % 2 ? '#a9bccb' : '#9fb2c2');
+  scene.add(new THREE.HemisphereLight('#e6ecff', '#5a5040', 1.7)); const dl = new THREE.DirectionalLight('#fff1dd', 2.4); dl.position.set(3, 5, 6); scene.add(dl);
+  const ground = new THREE.Mesh(new THREE.BoxGeometry(60, 0.02, 3), new THREE.MeshStandardMaterial({ color: '#5d6b45' })); ground.position.y = -0.01; scene.add(ground);
+  const sp = row.label === 'lie' ? 2.3 : 1.25;
+  for (let i = 0; i < row.n; i++) {
+    const w = new Wanderer();
+    w.root.rotation.y = Math.PI / 2;                // walk toward +x, seen from the side
+    const x = (i - (row.n - 1) / 2) * sp;
+    if (row.speed) {
+      w.setMode('move'); w.speed = row.speed;
+      const dt = 1 / 60, cycle = 2 * w.stepLen(row.speed, Math.min(1, Math.max(0, (row.speed - 2.2) / 2.5))) / row.speed;
+      const T = 3 + (i / row.n) * cycle;
+      let t = 0; for (; t < T; t += dt) w.update(dt, t, {});
+    } else if (row.label === 'lie') {
+      w.setMode('lie');
+      let t = 0; const dt = 1 / 60; const T = (new URLSearchParams(location.search).get('lt') || '0.5,1,2.5,7').split(',').map(Number)[i];
+      for (; t < T; t += dt) w.update(dt, t, {});
+      w.root.position.x = x + 0.9; scene.add(w.root);
+      continue;
+    } else if (row.label === 'fish') {
+      const states = [['edge', 'idle', 3], ['edge', 'cast', 0.35], ['edge', 'cast', 0.75], ['edge', 'reel', 1.5], ['edge', 'catch', 1.2], ['ground', 'reel', 1.5]];
+      const [seat, fs, tt] = states[i];
+      w.setMode('fish'); w.fishSeat = seat; w.reelTension = 0.7;
+      w.root.position.x = x; scene.add(w.root);
+      let t = 0; const dt = 1 / 60;
+      for (; t < 3; t += dt) { w.fishState = 'idle'; w.update(dt, t, {}); }
+      w.fishState = fs; w.modeT = 0;
+      for (let k = 0; k < tt; k += dt) { w.update(dt, t + k, {}); }
+      if (seat === 'edge') { const deck = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.08, 1.0), new THREE.MeshStandardMaterial({ color: '#7a5a3a' })); deck.position.set(x - 0.5, -0.04, 0); scene.add(deck); w.root.position.y = 0; ground.visible = false; }
+      continue;
+    } else {
+      w.setMode('idle'); w.speed = 0;
+      w.season.cold = 1;
+      const names = ['none', 'hat', 'sky', 'stretch', 'warm', 'beard'];
+      let t = 0; const dt = 1 / 60;
+      for (; t < 3; t += dt) w.update(dt, t, {});
+      if (names[i] !== 'none') { w.fidget = { name: names[i], t: 0, k: 0, dir: 1, dur: 3 }; w.fidgetT = 99; for (let k = 0; k < 1.2; k += dt) w.update(dt, t + k, {}); }
+    }
+    w.root.position.x = x;
+    scene.add(w.root);
+  }
+  const cam = new THREE.PerspectiveCamera(18, W / rowH, 0.1, 100);
+  const span = row.n * sp;
+  const tv = Math.tan(THREE.MathUtils.degToRad(9)), th = tv * (W / rowH);
+  cam.position.set(0, 0.9, Math.max(span / 2 / th, 1.25 / tv) * 1.05);
+  cam.lookAt(0, 0.85, 0);
+  if (row.label === 'lie') { cam.position.y = 4.5; cam.lookAt(0, 0.15, 0); }
+  row.scene = scene; row.cam = cam;
+});
+r.clear();
+rows.forEach((row, ri) => {
+  r.setViewport(0, H - (ri + 1) * rowH, W, rowH); r.setScissor(0, H - (ri + 1) * rowH, W, rowH); r.setScissorTest(true);
+  r.render(row.scene, row.cam);
+});
+window.__ready = true;
+</script></body></html>

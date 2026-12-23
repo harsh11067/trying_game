@@ -1,0 +1,115 @@
+# Yūgure — a valley at dusk
+
+A small place to live in for a while. A cherry-blossom treehouse on a knoll, a mirror lake under
+alpine peaks, wooden huts with smoking chimneys, lanterns along the paths, cows in the meadow.
+Everything runs in the browser with three.js. There is no game engine.
+
+## Run it
+
+```bash
+npm install        # once
+npm run dev        # then open http://localhost:5173
+```
+
+`npm run build` writes a static build to `dist/`. You can host it anywhere.
+
+Your progress is saved in the browser: the time, day, season, journal and where you stand.
+
+## Things to do
+
+| | |
+|---|---|
+| Wander | WASD to walk, Shift to run, **Space** to jump, drag the mouse to look, wheel to zoom |
+| Moves | Number keys **1–9, 0, -, =** do a move straight away (**1** jumps). **G** (or the Moves button) lists them all: sit in the grass, kneel, stretch, strut, stick tricks, trip, flop and play dead. Walk to stop. These are your Mixamo clips |
+| Swim | Walk to the end of the dock and **E** dives in, or wade out past your depth. WASD to swim, Shift to go faster; head for the shore to climb out (not through the winter ice) |
+| The lantern works | A Meiji-style brick mill with a sawtooth tiled roof, up the gravel lane off the meadow lane east of the village. Pull the lever by the engine (**E**) and the boiler fire roars, the flywheel turns the line shaft, the press gears mesh and paper lanterns ride the conveyor; the chimney smokes. **E** at a workbench to sit and make a paper lantern (it goes in your journal). The wall clock keeps the valley's time |
+| Hike the ridge | The trail leaves the east lake path and climbs the hill north of the lake in switchbacks, with marker posts, stepping stones, signposts and stone lanterns. **E** at the trailhead and he walks it himself (any move key takes over). On top: a pavilion on a stone terrace (sit and take in the view; time drifts), a brass scope that looks across to the treehouse, a cairn, a campfire to light and sit by, and at night **E** to lie back and watch the stars. **E** at the top to hike back down |
+| Pet the animals | Walk up to the horse or a cow that is standing still and press **E** |
+| Lie in the grass | The Lie down button. He lies back, stretches his arms over his head after a while, and dozes off if you leave him; he stretches when he gets up |
+| Sit on a branch and watch birds | Climb the treehouse stairs and walk out by the big limb, or go to the old tree leaning over the lake shore. Robins come to land beside you |
+| Fish | Walk to the end of the dock, or stand on any bank facing deep water. **E** casts. Wait for the bobber to dip, **E** hooks the fish, then **hold E** to reel. Ease off when the line strains |
+| Shake trees, gather peaches | **E** next to a peach tree. Blossoms burst out, peaches drop and roll, and you pick them up with **E**. Blossom trees can be shaken too, just for the petals |
+| Rest | The porch bench on the treehouse deck. Time drifts by while you sit |
+| The treehouse room | Walk in through the door (it swings open as you come near). Inside: a patchwork-quilt bed, a round table with an oil lamp and a mug of tea, a chair, an armchair with a wool throw, a bookshelf, a chest, a rug, your hat on the peg rail, a guitar, fairy lights, a wood stove with a flickering fire (its chimney smokes outside), a log basket, curtains, a shelf of jars, a sheepskin and drying herbs. **I** or the Home button takes you straight in. The camera frames the room from inside. **E** by the chair or the armchair to sit |
+| Sleep | **E** beside the bed. He climbs under the quilt and dozes off; he wakes in the morning light from the round window. Every 3 days the season turns |
+| Weather & time | **R** toggles rain. **Y** jumps to the next season. Hold **T** to make time pass faster |
+| Music & sound | **P** opens the Music & sound panel (also the ♪ Music button, bottom right): volume, music and nature levels, music speed (0.5–2×), how fast the day passes (0.5–4×), and a box for your own Spotify or YouTube Music link |
+| Other | **M** sound on/off, **B** about & credits, **H** hide help, **Esc** closes a panel. Add `?fps` to the address for a frame-rate meter |
+
+Rain comes on its own on some days. In winter the lake freezes, and **R** brings snow instead of rain.
+
+## How it's made
+
+- `src/world/`: the land.
+  - Heightfield terrain with baked path, forest and shore masks.
+  - A procedural sky dome with clouds, stars and moon.
+  - A reflective lake with ripples and rain rings, and ice in winter.
+  - Ridged alpine mountains with snow couloirs and alpenglow.
+  - 170k instanced grass blades with wind and trampling, and wildflowers.
+  - A recursive tree generator for the blossom and peach trees.
+  - An instanced spruce forest with LODs, plus the treehouse, huts, lanterns, fence and dock.
+  - The treehouse room (`public/models/treehouse_interior.glb`) was modelled in Unreal Engine 5.9 with Geometry
+    Script, from Python driven over the Unreal MCP connection. `work/unreal/` holds the scripts:
+    - materials;
+    - 16 furniture pieces;
+    - the room's own lining: beveled floorboards in three tones, plank walls with the door and round window cut
+      out, sloped ceiling boards with rafters, a ridge and tie beams, and trim;
+    - a wood stove with a fire behind its grill, a copper kettle, a stone hearth with a brick heat shield, a log
+      basket, curtains, a wall shelf of jars and a teapot, a sheepskin and drying herbs;
+    - a preview level with Lumen lighting, the layout, and the glTF export.
+  - Unreal also made two kinds of maps for the room:
+    - It baked each piece's ambient occlusion against the whole furnished room (`06_bake_ao.py`, into
+      `public/textures/ao/`, on a second UV set).
+    - It rendered tiling wood-grain, wood and cloth normal maps and the quilt's patchwork from material graphs
+      (`07_textures.py`, into `public/textures/room/`).
+  - None of it uses Epic or Fab content, only procedural shapes, colours and noise. The game keeps Unreal's
+    colours by material name, adds those maps, and lets the occlusion dim direct lamp and fire light too.
+  - The lantern works (`public/models/factory.glb`, `src/world/factory.js`) was also modelled in Unreal (`work/unreal/factory.py`): brick walls in stretcher bond with sawtooth gables, a kawara-tiled sawtooth roof over steel trusses, a stone plinth and steps, an entrance canopy with chōchin and a noren, a boiler and chimney, a steam engine and flywheel, a line shaft with belts to a paper press and a conveyor, drying racks, a glazed office, a wall clock, lamps, pipes and stock. Its brick and concrete were rendered from Unreal material graphs and its occlusion baked against the whole hall. It stands on a levelled yard cut into the meadow slope.
+  - The summit lookout (`public/models/summit.glb`, `work/unreal/pavilion.py`) is an azumaya, the open pavilion of Japanese hill paths: a coursed-stone terrace with steps, cedar posts, benches on three sides and a hipped kawara roof, with a brass scope, also with baked occlusion. The peak is levelled for it and a vista is cut through the trees below.
+  - Blender modelled the trail props (`public/models/props_trail.glb`: marker posts, signposts with arrow boards, a stone tōrō, faceted granite boulders, a cairn, a log bench, a campfire ring, stepping stones) and the works' yard (`props_factory.glb`: woodpile, handcart, fire buckets, bamboo rack, coal, rain tub, lantern-maker's benches and stools), weathered with moss and dirt in vertex colours.
+- `src/actors/`:
+  - The wanderer, an original character built from primitives with procedural animation: walk, run, sit, dangle, fish, shake, pick, sleep.
+  - The player's body is your cowboy, rigged by Mixamo, with your 20 Mixamo clips (`public/models/cowboy_anim.glb`, built by `work/build_motions.mjs`). `rig.js` blends them over the wanderer's procedural motion: the walk, fishing and branch sitting stay procedural, while run, swim, jump, kneel, lying, sleeping, petting, the bench and the moves are clips. Add `?norig` to see the old body.
+  - The third-person camera.
+  - Animals: the cow and horse use model clips plus procedural leg bones, the deer and stag use clips, and the bear walks with a vertex-shader gait.
+  - Robins and flocks of birds.
+- `src/systems/`:
+  - Day/night, weather and seasons.
+  - Activities: fishing, sitting, shaking, picking, resting and sleeping.
+  - Particles: petals, rain, snow, chimney smoke, fireflies.
+  - Butterflies and leaping fish.
+  - Fully synthesised sound: wind, rain, lapping water, birdsong, crickets, cows, footsteps, and a plucked melody in the *in* scale.
+- Performance:
+  - Static props are merged per material, and the far forest is drawn in 20 big sectors.
+  - The resolution adapts to keep the frame rate smooth.
+
+## Dev helpers
+
+URL flags for quick checks: `?play` skips the title, `?hour=18.5`, `?season=0..3`, `?rain`,
+`?at=x,z,yaw` places the wanderer, `?room=x,z,deg` puts him inside the treehouse room,
+`?act=bench|branch|shore|fish|bed|chair|armchair` starts an activity, and `?clean` hides the UI.
+`work/room_check.mjs` renders the room scenes in one headless session.
+
+`work/shot.mjs` takes headless screenshots. `test/viewer.html` and `test/wanderer.html` show the models on their own.
+
+## Your own music
+
+Press **P**, paste a Spotify or YouTube / YouTube Music link (a track, album, playlist or video) and
+press Play. The player sits in a small dock at the bottom right and stays there when you close the
+panel. Minimise it with **–**, stop it with **×**.
+
+With **Pause the valley's music while mine plays** on (the default), the valley's own music fades out
+whenever your music is actually playing and comes back when you pause it. Wind, birds and rain stay on, a
+little quieter. If the player's API can't load, the valley's music stays down while the dock is open.
+
+The player needs an internet connection. Spotify plays whole songs only when you're logged in to
+Spotify in the same browser; otherwise it plays 30-second previews. Some YouTube videos have embedding
+turned off by their owner and won't play here.
+
+Your sound settings and the last link are remembered in this browser (`localStorage`, key
+`yugure-settings-v1`).
+
+## Credits
+
+Press **B** in the valley for the About panel and credits. The full list, with licences and the
+open questions, is in [CREDITS.md](CREDITS.md). Entries live in `src/data/credits.js`.

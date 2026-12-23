@@ -1,0 +1,48 @@
+<!doctype html><html><body style="margin:0;background:#222;color:#ddd;font:12px monospace"><canvas id="c"></canvas><pre id="log"></pre>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { Heron } from '/src/actors/heron.js';
+import { LAKE } from '/src/world/layout.js';
+const q = new URLSearchParams(location.search);
+const W = 1200, H = 700;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+r.setSize(W, H); r.setScissorTest(true); r.shadowMap.enabled = true;
+const s = new THREE.Scene(); s.background = new THREE.Color('#b8c8d4');
+s.add(new THREE.HemisphereLight('#fff', '#556', 1.6));
+const sun = new THREE.DirectionalLight('#fff', 2.5); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); s.add(sun, sun.target);
+const terrain = { height: (x, z) => { const d = Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz); return (d - 1) * 9; } };
+const g = new THREE.PlaneGeometry(600, 400, 300, 200); g.rotateX(-Math.PI / 2);
+const pa = g.attributes.position; for (let i = 0; i < pa.count; i++) { const x = pa.getX(i) + LAKE.x, z = pa.getZ(i) + LAKE.z; pa.setXYZ(i, x, terrain.height(x, z), z); } g.computeVertexNormals();
+const ground = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: '#76844f' })); ground.receiveShadow = true; s.add(ground);
+const water = new THREE.Mesh(new THREE.PlaneGeometry(600, 400), new THREE.MeshPhongMaterial({ color: '#4d6f80', transparent: true, opacity: 0.72, shininess: 80 }));
+water.rotation.x = -Math.PI / 2; water.position.set(LAKE.x, 0, LAKE.z); s.add(water);
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const heron = new Heron(s, L, terrain);
+await heron.ready;
+const events = [];
+heron.onStrike = () => events.push('strike'); heron.onTakeOff = () => events.push('takeoff'); heron.onLand = () => events.push('land');
+const player = new THREE.Vector3(heron.pos.x + 40, 0, heron.pos.z + 40);
+const cam = new THREE.PerspectiveCamera(35, (W / 2) / (H / 2), 0.05, 1000);
+const dt = 1 / 30; let speed = 0;
+const sim = (sec) => { for (let t = 0; t < sec; t += dt) heron.update(dt, player, speed, cam.position); };
+const shot = (i, label) => {
+  const p = heron.holder.position; const fly = heron.state === 'fly';
+  const off = new THREE.Vector3(Math.sin(heron.yaw + 1.4), 0, Math.cos(heron.yaw + 1.4)).multiplyScalar(fly ? 5 : 2.4);
+  cam.position.set(p.x + off.x, p.y + (fly ? 1.0 : 0.75), p.z + off.z); cam.lookAt(p.x, p.y + (fly ? 0 : 0.5), p.z);
+  sun.position.set(p.x + 3, p.y + 8, p.z + 4); sun.target.position.copy(p);
+  const x = (i % 2) * W / 2, y = (1 - Math.floor(i / 2)) * H / 2;
+  r.setViewport(x, y, W / 2, H / 2); r.setScissor(x, y, W / 2, H / 2); r.render(s, cam);
+  events.push(`[${i}:${label}:${heron.state}:${heron.cur.getClip().name}]`);
+};
+sim(3); shot(0, 'wading');
+// wait for a strike
+for (let i = 0; i < 600 && heron.state !== 'strike'; i++) sim(dt);
+sim(0.55); shot(1, 'strike');
+player.set(heron.pos.x + 6, 0, heron.pos.z + 6); speed = 1.4; sim(1.6); shot(2, 'takeoff');
+sim(1.2); { const p = heron.holder.position; cam.position.set(p.x - Math.sin(heron.yaw) * 4, p.y + 3, p.z - Math.cos(heron.yaw) * 4); cam.lookAt(p); const x = W / 2, y = 0; r.setViewport(x, y, W / 2, H / 2); r.setScissor(x, y, W / 2, H / 2); r.render(s, cam); }
+const txt = `spots=${heron.spots.length} ` + events.join(' ');
+document.getElementById('log').textContent = txt; console.log(txt);
+window.__ready = true;
+</script></body></html>

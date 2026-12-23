@@ -1,0 +1,10 @@
+import { chromium } from 'playwright';
+const [out, qs] = process.argv.slice(2);
+const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', env: { ...process.env, LD_LIBRARY_PATH: process.env.HOME + '/.local/chromelibs/root/usr/lib/x86_64-linux-gnu' }, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+page.on('console', (m) => { if (!m.text().startsWith('[vite]')) console.log(m.text()); });
+page.on('pageerror', (e) => console.log('ERR', e.message, e.stack));
+await page.goto('http://localhost:5173/test/' + (process.env.PAGE || 'animals.html') + '?' + qs);
+await page.waitForFunction(() => window.__ready, null, { timeout: 300000 });
+await page.screenshot({ path: out, clip: { x: 0, y: 0, width: 1200, height: 700 } });
+await browser.close();

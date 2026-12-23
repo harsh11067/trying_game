@@ -1,0 +1,48 @@
+<!doctype html><html><body style="margin:0;background:#888"><canvas id="c"></canvas>
+<script type="module">
+// Props on a stub world: catches shader/placement errors without loading the whole game.
+// ?cam=x,y,z,tx,ty,tz  &season=spring|summer|autumn|winter  &h=hour-ish sun height
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { Props } from '/src/world/props.js';
+import { treeUniforms } from '/src/world/trees.js';
+import { heightAt } from '/src/world/layout.js';
+const q = new URLSearchParams(location.search);
+const W = 1100, H = 620;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(W, H);
+r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#a9c2d6'); scene.fog = new THREE.FogExp2('#a9c2d6', 0.004);
+scene.add(new THREE.HemisphereLight('#dfe9ff', '#4a5a30', 1.2));
+const sun = new THREE.DirectionalLight('#fff1d6', 3.2); sun.castShadow = true; sun.shadow.camera.layers.enable(1); sun.shadow.mapSize.set(2048, 2048);
+const cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 2000);
+const v = (q.get('cam') || '50.5,2.2,37.5,44.9,0.4,30.6').split(',').map(Number);
+// real terrain heights from the layout (analytic), no path map
+const terrain = { height: (x, z) => heightAt(x, z), pathDistAt: () => 99 };
+const tgt = new THREE.Vector3(v[3], v[4] + terrain.height(v[3], v[5]), v[5]);
+cam.position.set(v[0], v[1] + terrain.height(v[0], v[2]), v[2]); cam.lookAt(tgt);
+sun.position.copy(tgt).add(new THREE.Vector3(30, 50, 20)); sun.target.position.copy(tgt);
+const S = 40; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: 200 }); sun.shadow.camera.updateProjectionMatrix();
+scene.add(sun, sun.target);
+// ground patch around the target
+const gg = new THREE.PlaneGeometry(240, 240, 120, 120); gg.rotateX(-Math.PI / 2);
+const gp = gg.attributes.position;
+for (let i = 0; i < gp.count; i++) { const x = gp.getX(i) + tgt.x, z = gp.getZ(i) + tgt.z; gp.setXYZ(i, x, terrain.height(x, z), z); }
+gg.computeVertexNormals();
+const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: '#5f7a3a', roughness: 1 })); ground.receiveShadow = true; scene.add(ground);
+const water = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#41606e', roughness: 0.2 }));
+water.position.set(tgt.x, 0, tgt.z); scene.add(water);
+const cols = { n: 0, addCircle() { this.n++; }, addBox() { this.n++; } };
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const props = new Props(scene, L, terrain, cols);
+await props.ready;
+const season = q.get('season') || 'summer';
+const env = { springW: +(season === 'spring'), summerW: +(season === 'summer'), autumnW: +(season === 'autumn'), winterW: +(season === 'winter'), snowCover: +(season === 'winter') };
+props.update(env);
+treeUniforms.uTime.value = 3.0; treeUniforms.uWind.value = 0.6; treeUniforms.uSnow.value = env.snowCover;
+let tris = 0; props.group.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); });
+console.log('props', JSON.stringify({ colliders: cols.n, flowers: props.flowerCount, stand: props.standCount, meshes: props.group.children.length, tris: Math.round(tris) }));
+r.render(scene, cam);
+const gl = r.getContext(); const err = gl.getError(); if (err) console.log('GL error', err);
+window.__ready = true;
+</script></body></html>

@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+import fs from 'fs';
+const [q, out] = process.argv.slice(2);
+const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', env: { ...process.env, LD_LIBRARY_PATH: process.env.HOME + '/.local/chromelibs/root/usr/lib/x86_64-linux-gnu' }, args: ['--autoplay-policy=no-user-gesture-required'] });
+const page = await browser.newPage();
+page.on('pageerror', (e) => console.log('ERR', e.message));
+page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('console', m.text()); });
+await page.goto(`http://localhost:5173/test/audio.html?${q}`);
+await page.waitForFunction(() => window.__result, null, { timeout: 300000 });
+console.log(JSON.stringify(await page.evaluate(() => window.__result)));
+if (out) fs.writeFileSync(out, Buffer.from(await page.evaluate(() => window.__wav), 'base64'));
+await browser.close();

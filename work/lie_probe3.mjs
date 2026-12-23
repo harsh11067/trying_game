@@ -1,0 +1,18 @@
+import { chromium } from 'playwright';
+const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', env: { ...process.env, LD_LIBRARY_PATH: process.env.HOME + '/.local/chromelibs/root/usr/lib/x86_64-linux-gnu' }, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+page.on('pageerror', (e) => console.log('pageerror', e.message));
+await page.goto(`${process.env.BASE}/?play&noprewarm&grass=0.2&pr=0.4&hour=15&debugapp`, { waitUntil: 'load' });
+await page.waitForFunction(() => window.__ready === true, null, { timeout: 400000 });
+await page.waitForFunction(() => !document.getElementById('hud').classList.contains('hidden'), null, { timeout: 300000 });
+const step = (n) => page.evaluate((n) => { const a = window.__app, A = a.activities; for (let i = 0; i < n; i++) { A.update(0.05, a.input); a.player.w.update?.(0.05, i * 0.05, {}); } const g = a.grass?.pushOverride; return { lying: A.isLying, phase: A.active ? 'active' : 'none', getUp: A.active?.getUp, locked: a.player.locked, ts: a.env.timeScale, push: g ? +g.r.toFixed(2) : null, label: document.getElementById('lie-label').textContent }; }, n);
+await page.click('#btn-lie');
+console.log('t=0', JSON.stringify(await step(1)));
+console.log('t=3s', JSON.stringify(await step(60)));
+await page.click('#btn-lie');
+console.log('click getup', JSON.stringify(await step(1)));
+console.log('+1.5s', JSON.stringify(await step(30)));
+console.log('+3s', JSON.stringify(await step(30)));
+const t0 = Date.now(); await page.waitForFunction(() => document.getElementById('lie-label').textContent === 'Lie down', null, { timeout: 120000 }).catch(() => {});
+console.log('label after sync', await page.evaluate(() => document.getElementById('lie-label').textContent), ((Date.now() - t0) / 1000).toFixed(1) + 's');
+await browser.close();

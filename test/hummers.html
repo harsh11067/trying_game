@@ -1,0 +1,40 @@
+<!doctype html><html><body style="margin:0;background:#222;color:#ddd;font:12px monospace"><canvas id="c"></canvas><pre id="log"></pre>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { Hummingbirds } from '/src/actors/hummingbirds.js';
+const q = new URLSearchParams(location.search);
+const W = 1200, H = 700;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+r.setSize(W, H); r.setScissorTest(true);
+const s = new THREE.Scene(); s.background = new THREE.Color('#b9cad6');
+s.add(new THREE.HemisphereLight('#fff', '#667', 1.8)); const sun = new THREE.DirectionalLight('#fff', 2.5); sun.position.set(4, 8, 6); s.add(sun);
+const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.8, 3), new THREE.MeshLambertMaterial({ color: '#f2b8c6' }));
+crown.position.set(0, 3, 0); s.add(crown);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshLambertMaterial({ color: '#7d8f55' })); ground.rotation.x = -Math.PI / 2; s.add(ground);
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const hb = new Hummingbirds(s, L, [{ pos: crown.position.clone(), r: 1.8 }], 3);
+await hb.ready;
+const env = { season: 0, isNight: false, rain: 0, sunDir: new THREE.Vector3(0, 0.6, 0.8) };
+const player = new THREE.Vector3(3, 0, 3);
+const cam = new THREE.PerspectiveCamera(30, (W / 2) / (H / 2), 0.02, 200);
+const dt = 1 / 60;
+const sim = (sec) => { for (let t = 0; t < sec; t += dt) hb.update(dt, env, player, cam.position); };
+sim(+(q.get('t') || 9));
+const shots = [];
+for (let i = 0; i < 4; i++) {
+  sim(0.37);
+  const b = hb.list.find((x) => x.holder.visible && x.state !== 'dart') || hb.list.find((x) => x.holder.visible);
+  if (!b) continue;
+  const p = b.holder.position;
+  cam.position.set(p.x + 0.55, p.y + 0.12, p.z + 0.55); cam.lookAt(p);
+  if (i === 3) { cam.position.set(6, 3.5, 6); cam.lookAt(0, 3, 0); }
+  const x = (i % 2) * W / 2, y = (1 - Math.floor(i / 2)) * H / 2;
+  r.setViewport(x, y, W / 2, H / 2); r.setScissor(x, y, W / 2, H / 2); r.render(s, cam);
+  shots.push(`${b.state}`);
+}
+const txt = 'states ' + hb.list.map((b) => b.state + (b.holder.visible ? '' : '(hid)')).join(',') + ' shots ' + shots.join(',');
+document.getElementById('log').textContent = txt; console.log(txt);
+window.__ready = true;
+</script></body></html>

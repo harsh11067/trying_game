@@ -1,0 +1,53 @@
+<!doctype html><html><body style="margin:0;background:#222;color:#ddd;font:12px monospace"><canvas id="c"></canvas><pre id="log"></pre>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { Animals } from '/src/actors/animals.js';
+import { WATER_LEVEL } from '/src/world/layout.js';
+const q = new URLSearchParams(location.search);
+const W = 1200, H = 700;
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+r.setSize(W, H); r.shadowMap.enabled = true; r.setScissorTest(true);
+const s = new THREE.Scene(); s.background = new THREE.Color('#a9bccb');
+s.add(new THREE.HemisphereLight('#fff', '#556', 1.5));
+const sun = new THREE.DirectionalLight('#fff', 2.4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 200 }); s.add(sun, sun.target);
+const GY = WATER_LEVEL + 3;
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.MeshLambertMaterial({ color: '#7d8f55' }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = GY; ground.receiveShadow = true; s.add(ground);
+const terrain = { height: () => GY };
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const animals = new Animals(s, L, terrain, null);
+await animals.ready;
+const steps = []; animals.onHoof = (a, p) => steps.push(a.sp);
+const player = { pos: new THREE.Vector3(0, GY, 0), w: { speed: 0 } };
+const script = q.get('s') || 'herd';
+const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 800);
+const dt = 1 / 30;
+const bear = animals.list.find((a) => a.sp === 'bear');
+const log = [];
+function sim(sec, fn) { for (let t = 0; t < sec; t += dt) { fn?.(t); animals.update(dt, {}, player, cam.position); } }
+// scenario: walk the player toward the herd, then sprint at it; keep camera near the herd
+cam.position.set(10, GY + 3, 36);
+player.pos.set(60, GY, 20);
+sim(+(q.get('t') || 20));
+if (script === 'startle') { player.pos.set(26, GY, 44); player.w.speed = 5; sim(1.2); player.w.speed = 0; }
+if (script === 'bear') { cam.position.set(bear.pos.x - 14, GY + 2.5, bear.pos.z + 14); player.pos.set(bear.pos.x - 28, GY, bear.pos.z + 16); sim(+(q.get('bt') || 4)); }
+const tiles = [
+  ['herd', () => { const c = animals.list.filter((a) => a.sp === 'cow')[0]; return [new THREE.Vector3(c.pos.x - 6, GY + 2.2, c.pos.z + 8), c.pos]; }],
+  ['horse', () => { const h = animals.list.find((a) => a.sp === 'horse'); return [new THREE.Vector3(h.pos.x - 4, GY + 1.6, h.pos.z + 5), h.pos]; }],
+  ['bear', () => [new THREE.Vector3(bear.pos.x - 4.5, GY + 1.4, bear.pos.z + 4.5), bear.pos]],
+  ['cow2', () => { const c = animals.list.filter((a) => a.sp === 'cow')[3]; return [new THREE.Vector3(c.pos.x + 5, GY + 1.8, c.pos.z + 5), c.pos]; }],
+];
+tiles.forEach(([name, f], i) => {
+  const [p, t] = f(); cam.position.copy(p); cam.aspect = (W / 2) / (H / 2); cam.updateProjectionMatrix(); cam.lookAt(t.x, GY + 0.8, t.z);
+  sun.position.set(t.x + 20, GY + 40, t.z + 15); sun.target.position.set(t.x, GY, t.z);
+  animals.update(1 / 60, {}, player, cam.position);
+  const x = (i % 2) * W / 2, y = (1 - Math.floor(i / 2)) * H / 2;
+  r.setViewport(x, y, W / 2, H / 2); r.setScissor(x, y, W / 2, H / 2); r.render(s, cam);
+});
+const summary = animals.list.map((a) => `${a.sp}:${a.state}${a.hurry ? '!' : ''} v=${a.speed.toFixed(2)}${a.rearT ? ' rear=' + a.rearT.toFixed(1) : ''}${a.cur ? ' clip=' + a.cur.getClip().name : ''}${a.gait ? ' g=' + a.gait.grazeW.toFixed(1) : ''}`).join('\n');
+document.getElementById('log').textContent = `steps=${steps.length}\n` + summary; console.log(document.getElementById('log').textContent);
+window.__ready = true;
+</script></body></html>

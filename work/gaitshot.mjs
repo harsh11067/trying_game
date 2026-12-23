@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+const [out, qs] = process.argv.slice(2);
+const p = new URLSearchParams(qs);
+const W = (+(p.get('cols') || 4)) * (+(p.get('tw') || 400)), H = (+(p.get('rows') || 2)) * (+(p.get('th') || 300));
+const browser = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell', env: { ...process.env, LD_LIBRARY_PATH: process.env.HOME + '/.local/chromelibs/root/usr/lib/x86_64-linux-gnu' }, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: W, height: H + 30 } });
+page.on('console', (m) => { if (!m.text().startsWith('[vite]')) console.log(m.text()); });
+page.on('pageerror', (e) => console.log('ERR', e.message));
+await page.goto('http://localhost:5173/test/quadgait.html?' + qs);
+await page.waitForFunction(() => window.__ready, null, { timeout: 180000 });
+await page.screenshot({ path: out, clip: { x: 0, y: 0, width: W, height: H } });
+await browser.close();

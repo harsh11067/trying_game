@@ -1,0 +1,32 @@
+# dependencies and builds
+node_modules/
+dist/
+release/
+# raw downloads: large, and not ours to redistribute (see CREDITS.md)
+assets/raw/
+third_party/
+*.zip
+*.fbx
+/*.png
+# agent tooling and scratch output of the test/render scripts
+.agents/
+.claude/
+skills-lock.json
+work/*
+!work/*.mjs
+!work/*.py
+!work/*.md
+!work/blender/
+!work/unreal/
+work/blender/*
+!work/blender/*.py
+work/unreal/*
+!work/unreal/*.py
+!work/unreal/*.md
+!work/unreal/*.sh
+# local settings and secrets
+.env*
+*.pem
+*.key
+*.log
+.DS_Store

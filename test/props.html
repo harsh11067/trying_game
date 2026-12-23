@@ -1,0 +1,51 @@
+<!doctype html><html><body style="margin:0;background:#888"><canvas id="c"></canvas>
+<script type="module">
+// Lays out every top-level node of one or more GLBs side by side for a quick look.
+// ?f=/work/dio/dio_rocks.glb,/models/x.glb  &h=500  &yaw=0.6  &el=0.25
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+const q = new URLSearchParams(location.search);
+const files = (q.get('f') || '/work/dio/dio_rocks.glb').split(',');
+const W = 1400, H = +(q.get('h') || 420);
+const r = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true }); r.setSize(W, H);
+r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
+const s = new THREE.Scene(); s.background = new THREE.Color('#a9bccb');
+s.add(new THREE.HemisphereLight('#dfe9ff', '#5a4a3a', 1.3));
+const d = new THREE.DirectionalLight('#fff3dd', 3); d.position.set(4, 7, 5); d.castShadow = true; d.shadow.mapSize.set(2048, 2048);
+const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+const items = [];
+for (const f of files) {
+  const g = await L.loadAsync(f);
+  const kids = q.get('whole') ? [g.scene] : [...g.scene.children];
+  for (const k of kids) {
+    k.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material.transparent) { o.material.transparent = false; o.material.alphaTest = 0.4; o.material.side = THREE.DoubleSide; } } });
+    let tris = 0; k.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+    items.push({ k, tris });
+  }
+}
+// lay out by size
+let x = 0; const gap = 0.4;
+const boxes = items.map(({ k }) => { k.position.set(0, 0, 0); k.updateMatrixWorld(true); return new THREE.Box3().setFromObject(k); });
+items.forEach((it, i) => {
+  const b = boxes[i], sz = b.getSize(new THREE.Vector3());
+  it.k.position.set(x - b.min.x, -b.min.y, -(b.min.z + b.max.z) / 2); x += sz.x + gap;
+  it.k.rotation.y = +(q.get('rot') || 0);
+  s.add(it.k);
+  console.log(it.k.name, 'tris', it.tris, 'size', sz.toArray().map((v) => v.toFixed(2)).join(','));
+});
+const total = x - gap;
+s.children.forEach((c) => { if (c.isObject3D && items.some((i) => i.k === c)) c.position.x -= total / 2; });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#6f7a4c', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; s.add(ground);
+const maxH = Math.max(...boxes.map((b) => b.max.y - b.min.y));
+d.target.position.set(0, 0, 0); s.add(d, d.target);
+const sc = Math.max(total, maxH * 3) * 0.6; d.shadow.camera.left = d.shadow.camera.bottom = -sc; d.shadow.camera.right = d.shadow.camera.top = sc; d.shadow.camera.far = 60;
+d.position.set(sc * 0.6, sc * 1.2, sc * 0.9);
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.05, 500);
+const el = +(q.get('el') || 0.28), yaw = +(q.get('yaw') || 0);
+const dist = Math.max(total / (2 * Math.tan(15 * Math.PI / 180) * (W / H)), maxH * 2.2) * 1.12;
+cam.position.set(Math.sin(yaw) * dist * Math.cos(el), maxH * 0.45 + Math.sin(el) * dist, Math.cos(yaw) * dist * Math.cos(el));
+cam.lookAt(0, maxH * 0.4, 0);
+r.render(s, cam); window.__ready = true;
+</script></body></html>
