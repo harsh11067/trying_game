@@ -1,7 +1,7 @@
 // Quick map of the valley (N or the Map button). The land is painted once, lazily, from the same
 // baked data the terrain uses (paths, forest, grass zones, shore, heights) plus the real tree
 // positions, like a hand-tinted survey sheet. Only the small marker layer redraws while it is open.
-import { WATER_LEVEL, TREEHOUSE, DOCK, CABINS, ORCHARD, BLOSSOM_TREES, BRANCH_TREE, PLAY_CENTER, FACTORY, HIKE, LIGHTHOUSE, CEDAR_WOOD, COVE, lighthouseYaw } from '../world/layout.js';
+import { WATER_LEVEL, TREEHOUSE, DOCK, CABINS, ORCHARD, BLOSSOM_TREES, BRANCH_TREE, PLAY_CENTER, FACTORY, HIKE, LIGHTHOUSE, KHATA, CEDAR_WOOD, COVE, lighthouseYaw } from '../world/layout.js';
 import { MAP_SIZE, MAP_RES, MAP_ORIGIN } from '../world/terrain.js';
 
 // same pastures as terrain.js (kept in step by hand; that file doesn't export them)
@@ -25,6 +25,7 @@ const LANDMARKS = [
   { name: 'Ridge trailhead', x: HIKE.trailhead.x, z: HIKE.trailhead.z, kind: 'trailhead' },
   { name: 'Ridge lookout', x: HIKE.lookout.x, z: HIKE.lookout.z, kind: 'lookout' },
   { name: 'Lighthouse', x: LIGHTHOUSE.x, z: LIGHTHOUSE.z, kind: 'lighthouse' },
+  { name: 'Grandma’s house', x: KHATA.x, z: KHATA.z, kind: 'khata' },
   { name: 'Old cedar wood', x: CEDAR_WOOD.x, z: CEDAR_WOOD.z, kind: 'cedars' },
   { name: 'South cove', x: COVE.x, z: COVE.z, kind: 'cove' },
   ...CABINS.map((c, i) => ({ name: 'Hut', x: c.x, z: c.z, yaw: c.yaw, s: c.s, kind: 'hut', id: 'hut' + i })),
@@ -140,6 +141,8 @@ export function initMap(app) {
     for (const c of CABINS) house(c.x, c.z, c.yaw, 6.5 * c.s, 5 * c.s, '#a8664a');
     house(-88, 36, 1.25, 18.8, 15.8, '#8b6a55');
     house(FACTORY.x, FACTORY.z, 0, 18.7, 12.7, '#9a4f3c');                    // the lantern works (brick)
+    house(KHATA.x, KHATA.z, KHATA.yaw, 14.4, 8.8, '#c2a05a');                 // grandma's house (thatch) and its tower
+    dot(KHATA.x - 3.7, KHATA.z + 10.4, 2.9 * s, 'rgba(150, 150, 146, 1)', 'rgba(70, 70, 70, 0.8)');
     {                                                                          // the lighthouse: walled terrace, keeper's house, the white tower
       const yaw = lighthouseYaw(), c = Math.cos(yaw), sn = Math.sin(yaw);
       const at = (lx, lz) => [LIGHTHOUSE.x + lx * c + lz * sn, LIGHTHOUSE.z - lx * sn + lz * c];
@@ -195,6 +198,7 @@ export function initMap(app) {
     label('Sitting branch', BRANCH_TREE.x, BRANCH_TREE.z, { size: 12, dy: 12 });
     label('Lantern works', FACTORY.x, FACTORY.z, { size: 13, dy: 16 });
     label('Ridge lookout', HIKE.lookout.x, HIKE.lookout.z, { size: 13, dy: -16 });
+    label('Grandma’s house', KHATA.x, KHATA.z, { size: 13, dy: -14 });
     label('trailhead', HIKE.trailhead.x, HIKE.trailhead.z, { size: 11, italic: true, dy: 12 });
     label('Lighthouse', LIGHTHOUSE.x, LIGHTHOUSE.z, { size: 16, dy: -24 });
     label('Fl 10s 62m', LIGHTHOUSE.x, LIGHTHOUSE.z, { size: 11, italic: true, dy: 20, color: '#8a1f66' });   // chart style: one flash every 10 s, 62 m up

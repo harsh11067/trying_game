@@ -5,6 +5,8 @@ import { damp, dampAngle, clamp } from '../core/noise.js';
 import { START, WATER_LEVEL, playLimit } from '../world/layout.js';
 import { CROWN_BASE } from '../world/forest.js';
 
+const GRAV = 15.5, MAX_JUMP = 1.45;      // m/s², and the tallest thing he can get over (a good running vault)
+
 export class Input {
   constructor(canvas) {
     this.keys = new Set();
@@ -64,6 +66,11 @@ export class CameraRig {
     }
     return false;
   }
+  // is this point inside a building (or anything else he could not see through)?
+  inWall(x, y, z) {
+    for (const o of this.colliders.near(x, z)) if (o.cam && y > o.minY && y < o.maxY + 0.2 && this.colliders._touches(o, x, z, 0.25)) return true;
+    return false;
+  }
   setShot(shot) { this.shot = shot; }   // { pos: Vector3, look: Vector3, fov }
   setRoom(room) { this.room = room; }   // an object with roomView(target, pos, look): small interiors
   clearShot() { this.shot = null; }
@@ -87,11 +94,12 @@ export class CameraRig {
     let d = this.dist;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dir = this.tmp.set(Math.sin(this.yaw) * cp, sp, Math.cos(this.yaw) * cp);
-    for (let i = 1; i <= 10; i++) {
-      const t = (i / 10) * d;
+    for (let i = 1; i <= 14; i++) {
+      const t = (i / 14) * d;
       const px = this.target.x + dir.x * t, py = this.target.y + dir.y * t, pz = this.target.z + dir.z * t;
       const gy = this.terrain.height(px, pz) + 0.45;
       if (py < gy || this.inCrown(px, py, pz)) { d = Math.max(1.1, t * 0.85); break; }
+      if (!this.room && this.inWall(px, py, pz)) { d = Math.max(0.9, ((i - 1) / 14) * d); break; }
     }
     // pull in fast when something gets in the way, ease back out slowly
     this.occl = d < this.occl ? damp(this.occl, d, 25, dt) : damp(this.occl, d, 2.5, dt);
@@ -136,6 +144,7 @@ export class CameraRig {
 }
 const smooth = (t) => t * t * (3 - 2 * t);
 
+const sh0 = (p) => p._sh?.y > WATER_LEVEL;      // boards underfoot, the dock's, not the ice
 export class Player {
   constructor(scene, terrain, colliders, lake) {
     this.terrain = terrain; this.colliders = colliders; this.lake = lake;
@@ -153,6 +162,9 @@ export class Player {
     this.lastPhaseStep = 0;
     this.groundType = 'grass';
     this.inWater = false;
+    // in the air: { t, T, vx, vz, moving, tuck, lead } from a jump or a fall
+    this.air = null; this.windup = null; this.indoors = false;
+    this.onLand = null; this.onSplash = null; this.onJump = null;
     // swimming: only once a rigged body with a swim clip is in (canSwim); swimY is how far below
     // the surface his feet-origin floats so the head and shoulders ride just above it
     this.canSwim = false; this.swimming = false; this.swimY = 1.32; this.swimW = 0; this.rippleT = 0;
@@ -162,6 +174,7 @@ export class Player {
 
   update(dt, input, camYaw, time, ctx) {
     const w = this.w;
+    if (this.locked) { this.air = this.windup = null; this.vy = 0; }
     if (!this.locked) {
       let ix = 0, iz = 0;
       if (input.down('w') || input.down('arrowup')) iz -= 1;
@@ -186,78 +199,173 @@ export class Player {
         tx = a.dx * a.speed; tz = a.dz * a.speed;
         this.yaw = dampAngle(this.yaw, Math.atan2(a.dx, a.dz), 6, dt);
       }
-      const k = len > 0 || this.auto ? 7 : 9;
+      const k = this.onIce && !sh0(this) ? (len > 0 || this.auto ? 1.7 : 0.9) : len > 0 || this.auto ? 7 : 9;      // ice: slow to get going, slower to stop
       this.vel.x = damp(this.vel.x, tx, k, dt);
       this.vel.y = damp(this.vel.y, tz, k, dt);
-      // move with collisions, sliding along walls and the water's edge
-      const np = new THREE.Vector3(this.pos.x + this.vel.x * dt, this.pos.y, this.pos.z + this.vel.y * dt);
-      this.colliders.resolve(np, 0.32, this.pos.y);
-      if (!this.walkable(np.x, np.z)) {
-        const nx = new THREE.Vector3(np.x, this.pos.y, this.pos.z), nz = new THREE.Vector3(this.pos.x, this.pos.y, np.z);
-        if (this.walkable(nx.x, nx.z)) np.copy(nx); else if (this.walkable(nz.x, nz.z)) np.copy(nz); else np.copy(this.pos);
+      if (this.air) {                                   // carried by the leap, steered a little
+        const A = this.air;
+        if (len > 0) { A.vx += (tx - A.vx) * Math.min(1, dt * 1.2); A.vz += (tz - A.vz) * Math.min(1, dt * 1.2); }
+        this.vel.set(A.vx, A.vz);
       }
-      // the island's limit: you can swim out a little way from any shore, no further
-      const lim = playLimit(np.x, np.z);
-      if (lim) { np.x = lim[0]; np.z = lim[1]; if (this.swimming && !this.limitT) { this.limitT = 6; this.onLimit?.(); } }
-      this.limitT = Math.max(0, (this.limitT || 0) - dt);
-      this.pos.x = np.x; this.pos.z = np.z;
-      // ground: terrain or a raised surface (deck, stairs, dock)
-      const th = this.terrain.height(this.pos.x, this.pos.z);
-      const sh = this.colliders.surfaceHeight(this.pos.x, this.pos.z, this.pos.y);
-      const ground = Math.max(th, sh.y);
-      this.surface = sh.y > th ? (sh.surface?.tag || 'surface') : null;
-      this.inWater = !this.surface && th < WATER_LEVEL - 0.05;
-      // out of his depth: swim (with a little hysteresis so the shelf edge doesn't flicker)
-      const depth = WATER_LEVEL - ground;
-      if (this.canSwim) this.swimming = this.swimming ? depth > 1.0 : depth > 1.25;
-      this.swimW = damp(this.swimW, this.swimming ? 1 : 0, 3, dt);
-      if (this.swimming) {
-        // ride the swell out at sea (the lake is flat)
-        this.vy = 0; this.pos.y = damp(this.pos.y, (this.lake.surfaceY?.(this.pos.x, this.pos.z) ?? WATER_LEVEL) - this.swimY, 3, dt);
-        this.rippleT -= dt;
-        if (this.rippleT <= 0) { this.rippleT = 0.45; this.lake.addRipple(this.pos.x, this.pos.z, 0.5 + Math.min(1, this.vel.length()) * 0.6); }
-      } else if (ground < this.pos.y - 0.6) {
-        this.vy -= 20 * dt; this.pos.y += this.vy * dt;
-        if (this.pos.y <= ground) { this.pos.y = ground; this.vy = 0; }
-      } else { this.vy = 0; this.pos.y = damp(this.pos.y, ground, this.swimW > 0.05 ? 4 : 22, dt); }
+      if (this.windup && (this.windup.t -= dt) <= 0) { const o = this.windup; this.windup = null; this._leap(o); }
+      this._move(this.vel.x * dt, this.vel.y * dt);
+      this._vertical(dt);
+      // sinking on to something he cannot stand on (a rail, a post): the leap carries him off the far side of it
+      if ((this.air || this.landedNow) && this.colliders.blockTop(this.pos.x, this.pos.z, 0.3, this.pos.y, 0.3) > -Infinity) this._clearOf();
+      this.landedNow = false;
       const sp = this.vel.length();
       w.speed = sp;
       w.setMode(sp > 0.12 ? 'move' : 'idle');
       if (w.mode === 'idle' && sp < 0.12) w.setMode('idle');
       // footsteps on each foot plant
       const stepIdx = Math.floor(w.phase / Math.PI);
-      if (stepIdx !== this.lastPhaseStep && sp > 0.4) {
+      if (this.air) this.lastPhaseStep = stepIdx;
+      else if (stepIdx !== this.lastPhaseStep && sp > 0.4) {
         this.lastPhaseStep = stepIdx;
-        this.groundType = this.surface ? 'wood' : this.inWater ? 'water' : this.terrain.pathAt(this.pos.x, this.pos.z) > 0.5 ? 'dirt' : 'grass';
+        this.groundType = this.onIce && !this.surface ? 'dirt' : this.surface ? 'wood' : this.inWater ? 'water' : this.terrain.pathAt(this.pos.x, this.pos.z) > 0.5 ? 'dirt' : 'grass';
         this.onStep?.(this.groundType, sp, this.pos);
         if (this.inWater) this.lake.addRipple(this.pos.x, this.pos.z, 0.6);
       }
     }
+    w.air = this.air;
     w.root.position.copy(this.pos);
     w.root.rotation.y = this.yaw;
     w.update(dt, time, ctx);
   }
 
+  // along the ground (or through the air) by (dx, dz), in steps shorter than his own radius so nothing thin is ever
+  // skipped, sliding along whatever is in the way
+  _move(dx, dz) {
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.12)), np = this._np || (this._np = new THREE.Vector3()), step = this.air ? 0.04 : 0.3;
+    for (let i = 0; i < n; i++) {
+      const x0 = this.pos.x, z0 = this.pos.z;
+      np.set(x0 + dx / n, this.pos.y, z0 + dz / n);
+      this.colliders.resolve(np, 0.32, this.pos.y, step);
+      // still inside something after that (a corner tighter than he is): stay where he was, if that was clear
+      const C = this.colliders, y = this.pos.y;
+      if ((C.blockTop(np.x, np.z, 0.27, y, step) > -Infinity && C.blockTop(x0, z0, 0.27, y, step) === -Infinity)
+        || (C.blockTop(np.x, np.z, 0.04, y, step) > -Infinity && C.blockTop(x0, z0, 0.04, y, step) === -Infinity)) np.set(x0, this.pos.y, z0);
+      if (!this.air && !this.walkable(np.x, np.z)) {
+        if (this.walkable(np.x, z0)) np.z = z0; else if (this.walkable(x0, np.z)) np.x = x0; else np.set(x0, this.pos.y, z0);
+      }
+      // the island's limit: you can swim out a little way from any shore, no further
+      const lim = playLimit(np.x, np.z);
+      if (lim) { np.x = lim[0]; np.z = lim[1]; if (this.swimming && !this.limitT) { this.limitT = 6; this.onLimit?.(); } }
+      this.pos.x = np.x; this.pos.z = np.z;
+      // a low top underfoot lifts him as he goes
+      if (!this.air && !this.swimming && n > 1) { const g = this._ground(0.55); if (g > this.pos.y && g - this.pos.y < 0.55) this.pos.y = g; }
+    }
+  }
+  _clearOf() {
+    const sp = this.vel.length(), fx = sp > 0.3 ? this.vel.x / sp : Math.sin(this.yaw), fz = sp > 0.3 ? this.vel.y / sp : Math.cos(this.yaw), p = this.pos, C = this.colliders;
+    for (const sg of [1, -1]) for (let s = 0.04; s < 0.75; s += 0.04) {
+      const x = p.x + fx * s * sg, z = p.z + fz * s * sg;
+      if (C.blockTop(x, z, 0.12, p.y, 0.3) > p.y + 1.3) break;                        // never through a wall
+      if (C.blockTop(x, z, 0.3, p.y, 0.3) === -Infinity) { p.x = x; p.z = z; return; }
+    }
+    const np = this._np.copy(p); C.resolve(np, 0.32, p.y);
+    if (C.blockTop(np.x, np.z, 0.05, p.y, 0.3) === -Infinity) { p.x = np.x; p.z = np.z; }
+  }
+  _ground(stepUp) {
+    let th = this.terrain.height(this.pos.x, this.pos.z); const sh = this.colliders.surfaceHeight(this.pos.x, this.pos.z, this.pos.y, stepUp);
+    // winter: the lake's ice bears him (and lifts him out, if it closes while he swims)
+    this.onIce = th < WATER_LEVEL && !!this.lake.iceAt?.(this.pos.x, this.pos.z) && (this.pos.y > WATER_LEVEL - 0.4 || this.swimming || this.onIce); if (this.onIce) th = WATER_LEVEL;
+    this._th = th; this._sh = sh;
+    return Math.max(th, sh.y);
+  }
+  _vertical(dt) {
+    this.limitT = Math.max(0, (this.limitT || 0) - dt);
+    const A = this.air, falling = A && this.vy < 0;
+    // rising he passes ledges by; coming down he catches one just above his soles
+    const ground = this._ground(A ? (falling ? 0.22 : 0.02) : 0.55), th = this._th, sh = this._sh;
+    const deep = this.canSwim && WATER_LEVEL - ground > 1.25;
+    if (A) {
+      A.t += dt; this.pos.y += this.vy * dt - 0.5 * GRAV * dt * dt; this.vy -= GRAV * dt;
+      this.surface = null; this.inWater = false; this.swimming = false;
+      const sea = this.lake.surfaceY?.(this.pos.x, this.pos.z) ?? WATER_LEVEL;
+      if (deep && this.vy < 0 && this.pos.y < sea - 0.55 && !this.lake.iceAt?.(this.pos.x, this.pos.z)) { this._splash(-this.vy); this.air = null; this.swimming = true; this.swimW = 0.5; this.vy = 0; return; }
+      const icy = this.lake.iceAt?.(this.pos.x, this.pos.z), floor = icy ? Math.max(ground, WATER_LEVEL) : ground;
+      if (this.vy <= 0 && this.pos.y <= floor) {
+        this.landedNow = true; const v = -this.vy; this.pos.y = floor; this.vy = 0; this.air = null;
+        this.w.land(v, Math.hypot(A.vx, A.vz));
+        this.surface = sh.y > th ? (sh.surface?.tag || 'surface') : null;
+        if (th < WATER_LEVEL - 0.05 && !this.surface) this._splash(v * 0.6);
+        this.groundType = this._kind(); this.onStep?.(this.groundType, 2 + v * 0.5, this.pos); this.onLand?.(v);
+      }
+      return;
+    }
+    this.surface = sh.y > th ? (sh.surface?.tag || 'surface') : null;
+    this.inWater = !this.surface && th < WATER_LEVEL - 0.05;
+    // out of his depth: swim (with a little hysteresis so the shelf edge doesn't flicker)
+    const depth = WATER_LEVEL - ground;
+    if (this.canSwim) this.swimming = this.swimming ? depth > 1.0 : deep;
+    this.swimW = damp(this.swimW, this.swimming ? 1 : 0, 3, dt);
+    if (this.swimming) {
+      // ride the waves (the lake is flat)
+      this.vy = 0; this.pos.y = damp(this.pos.y, (this.lake.surfaceY?.(this.pos.x, this.pos.z) ?? WATER_LEVEL) - this.swimY, 5, dt);
+      const sp = this.vel.length();
+      if (sp > 0.25) this.lake.addHull?.(this.pos.x, this.pos.z, this.vel.x / sp, this.vel.y / sp, sp * 0.8, 0.34, 0.75);
+      this.rippleT -= dt;
+      if (this.rippleT <= 0) { this.rippleT = 0.42; const s = this.rippleS = -(this.rippleS || 1); this.lake.addRipple(this.pos.x + Math.cos(this.yaw) * 0.45 * s, this.pos.z - Math.sin(this.yaw) * 0.45 * s, 0.35 + Math.min(1, sp) * 0.5); }
+    } else if (ground < this.pos.y - 0.6) {
+      // walked off an edge
+      this.air = { t: 0, T: 0.5, vx: this.vel.x, vz: this.vel.y, moving: this.vel.length() > 0.8, tuck: 0, lead: 1, fall: true }; this.vy = 0;
+    } else {
+      this.vy = 0; this.pos.y = damp(this.pos.y, ground, this.swimW > 0.05 ? 4 : 22, dt);
+      // wading pushes the water too
+      if (this.inWater) { const sp = this.vel.length(); if (sp > 0.3) this.lake.addHull?.(this.pos.x, this.pos.z, this.vel.x / sp, this.vel.y / sp, sp * 0.55, 0.26, 0.4); }
+    }
+  }
+  _kind() { return this.surface ? (['rock', 'cairn'].includes(this.surface) ? 'dirt' : 'wood') : this.onIce ? 'dirt' : this.inWater || this.terrain.height(this.pos.x, this.pos.z) < WATER_LEVEL - 0.05 ? 'water' : this.terrain.pathAt(this.pos.x, this.pos.z) > 0.5 ? 'dirt' : 'grass'; }
+  _splash(v) {
+    this.lake.addRipple(this.pos.x, this.pos.z, Math.min(3, 0.5 + v * 0.35));
+    for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.3, r = 0.45 + (i % 3) * 0.16; this.lake.addRipple(this.pos.x + Math.cos(a) * r, this.pos.z + Math.sin(a) * r, 0.25 + v * 0.07); }
+    this.onSplash?.(this.pos, v);
+  }
+
+  // ---------------------------------------------------------------- jumping
+  // Looks at what is in front of him and gives the leap the height and the speed that carries it: over a fence, up on
+  // a bale or a rock, or just a jump when the way is clear. Too high to jump: he hops on the spot, he never goes through.
+  jump() {
+    if (this.air || this.windup || this.locked || this.swimming) return false;
+    if (this.inWater && WATER_LEVEL - this.terrain.height(this.pos.x, this.pos.z) > 0.7) return false;
+    const sp = this.vel.length(), fx = sp > 0.5 ? this.vel.x / sp : Math.sin(this.yaw), fz = sp > 0.5 ? this.vel.y / sp : Math.cos(this.yaw);
+    const o = { sp, fx, fz, t: sp > 0.8 ? 0.05 : 0.17 };
+    this.windup = o; this.w.crouch(sp > 0.8 ? 0.05 : 0.17);
+    return true;
+  }
+  _leap({ sp, fx, fz }) {
+    if (this.locked || this.swimming || this.air) return;
+    const y = this.pos.y, moving = sp > 0.5;
+    let H = this.indoors ? 0.34 : moving ? 0.62 + 0.06 * sp : 0.55, v = sp, tuck = 0.15;
+    const ob = this.indoors && !moving ? null : this.colliders.ahead(this.pos.x, this.pos.z, fx, fz, 1.0 + sp * 0.62, 0.3, y);
+    const h = ob ? ob.top - y : 0;
+    if (ob && h < (this.indoors ? 0.55 : MAX_JUMP)) {
+      H = Math.max(H, h + 0.2); tuck = Math.min(1, 0.35 + h * 0.6);
+      const vy = Math.sqrt(2 * GRAV * H), up = (vy - Math.sqrt(Math.max(0, vy * vy - 2 * GRAV * h))) / GRAV, down = (vy + Math.sqrt(Math.max(0, vy * vy - 2 * GRAV * h))) / GRAV;
+      const clear = (ob.far + 0.12) / down;                    // slowest pace that is past the far side before he sinks back to its top
+      v = clear < 5.6 ? Math.max(sp, clear) : Math.max(sp, (ob.near + 0.55) / ((up + down) / 2));   // too deep to clear: land on it
+      v = Math.min(v, Math.max(sp, 5.6));
+      this.lastJump = { over: clear < 5.6, h, near: ob.near, far: ob.far, v };
+    } else { this.lastJump = { over: false, h: ob ? Infinity : 0 }; if (ob) v = Math.min(v, 1); }
+    this.vy = Math.sqrt(2 * GRAV * H);
+    if (this.inWater) this._splash(1.2);
+    this.air = { t: 0, T: (2 * this.vy) / GRAV, vx: fx * v, vz: fz * v, moving: v > 0.9, tuck, lead: Math.sin(this.w.phase) > 0 ? -1 : 1, H };
+    this.onJump?.();
+  }
+
   walkable(x, z) {
     const th = this.terrain.height(x, z);
     if (th > WATER_LEVEL - 0.45) return true;
-    // any water deep enough to swim in, the lake or the sea (not the lake's winter ice)
-    if (this.canSwim && th < WATER_LEVEL && !this.lake.iceAt?.(x, z)) return true;
+    // any water deep enough to swim in, the lake or the sea; and the lake's winter ice
+    if ((this.canSwim || this.lake.iceAt?.(x, z)) && th < WATER_LEVEL) return true;
     const sh = this.colliders.surfaceHeight(x, z, this.pos.y);
     return sh.y > -Infinity;
   }
 
   // scripted travel (a clip's root motion): slides along walls and stops at the water's edge
-  moveBy(dx, dz) {
-    const np = new THREE.Vector3(this.pos.x + dx, this.pos.y, this.pos.z + dz);
-    this.colliders.resolve(np, 0.32, this.pos.y);
-    if (!this.walkable(np.x, np.z)) return;
-    this.pos.x = np.x; this.pos.z = np.z;
-    const th = this.terrain.height(np.x, np.z), sh = this.colliders.surfaceHeight(np.x, np.z, this.pos.y);
-    const g = Math.max(th, sh.y);
-    if (Math.abs(g - this.pos.y) < 0.6) this.pos.y = g;
-  }
+  moveBy(dx, dz) { this._move(dx, dz); const g = this._ground(0.55); if (Math.abs(g - this.pos.y) < 0.6) this.pos.y = g; }
 
   // teleport-free scripted placement used by activities
-  placeAt(p, yaw) { this.pos.copy(p); this.yaw = yaw; this.vel.set(0, 0); }
+  placeAt(p, yaw) { this.air = this.windup = null; this.vy = 0; this.pos.copy(p); this.yaw = yaw; this.vel.set(0, 0); }
 }

@@ -1,0 +1,108 @@
+// Scanned nature (Poly Haven, CC0): moss-grown rocks, stumps, fallen trunks, wild flowers and nettles, a table and a fire ring
+// by the lake. Thousands stand on the island; only those near the camera are drawn, from pools that are refilled as it moves.
+import * as THREE from 'three';
+import { mulberry32, clamp } from '../core/noise.js';
+import { PLAY_CENTER, KHATA, LAKE_TABLE, forestDensity, lakeDist, coastDist, PATH_SAMPLES } from './layout.js';
+
+const seasonU = { uSnowN: { value: 0 }, uWetN: { value: 0 } };
+function snowy(m, k = 1, rock = false) {
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, seasonU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vNN;')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vNN = objectNormal;
+        #ifdef USE_INSTANCING
+          vNN = mat3(instanceMatrix) * vNN;
+        #endif
+        vNN = normalize(mat3(modelMatrix) * vNN);`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowN, uWetN; varying vec3 vNN;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\n ${rock ? 'float rl = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); diffuseColor.rgb = mix(vec3(rl), diffuseColor.rgb, 0.45) * vec3(2.3, 2.25, 2.1); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.19, 0.05) * (0.5 + rl * 7.0), smoothstep(0.45, 0.9, vNN.y + rl) * 0.6);' : ''} diffuseColor.rgb *= 1.0 - 0.25 * uWetN; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.735, 0.79), uSnowN * smoothstep(0.4, 0.75, vNN.y) * ${k.toFixed(2)});`);
+  };
+  m.customProgramCacheKey = () => 'scan' + k + rock;
+  return m;
+}
+// a mesh of the packed file as a plain float geometry about its own foot
+function plain(o) {
+  o.updateWorldMatrix(true, false);
+  const src = o.geometry, g = new THREE.BufferGeometry();
+  for (const k of ['position', 'normal', 'uv']) { const a = src.attributes[k]; if (!a) continue; const f = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let j = 0; j < a.itemSize; j++) f[i * a.itemSize + j] = a.getComponent(i, j); g.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize)); }
+  g.setIndex(src.index); g.applyMatrix4(o.matrixWorld); g.computeBoundingBox();
+  const b = g.boundingBox; g.translate(-(b.min.x + b.max.x) / 2, 0, -(b.min.z + b.max.z) / 2); g.computeBoundingBox(); g.computeBoundingSphere();
+  return g;
+}
+// the nearest of many: items { m: Matrix4, x, z, k: which shape }
+class Pool {
+  constructor(scene, shapes, items, radius, cap, shadow) {
+    this.items = items; this.r = radius; this.cap = cap; this.at = new THREE.Vector3(1e9, 0, 0); this.step = radius * 0.09;
+    this.meshes = shapes.map(({ g, m }) => { const im = new THREE.InstancedMesh(g, m, cap); im.count = 0; im.frustumCulled = false; im.castShadow = shadow; im.receiveShadow = true; scene.add(im); return im; });
+  }
+  update(c, force) {
+    if (!force && Math.hypot(c.x - this.at.x, c.z - this.at.z) < this.step) return false;
+    this.at.copy(c); const n = this.meshes.map(() => 0), r2 = this.r * this.r;
+    for (const it of this.items) { const d = (it.x - c.x) ** 2 + (it.z - c.z) ** 2; it.near = d < r2 && n[it.k] < this.cap; if (it.near) this.meshes[it.k].setMatrixAt(n[it.k]++, it.m); }
+    this.meshes.forEach((im, i) => { im.count = n[i]; im.visible = n[i] > 0; im.instanceMatrix.needsUpdate = true; });
+    return true;
+  }
+}
+
+export class Nature {
+  constructor(app, scene, gltf) {
+    this.app = app; const { terrain, colliders, forest } = app, by = {};
+    gltf.scene.updateMatrixWorld(true);
+    for (const n of gltf.scene.children) { by[n.name] = []; n.traverse((o) => { if (o.isMesh) by[n.name].push(o); }); }
+    const mats = new Map(), mat = (o, plant) => { let m = mats.get(o.material); if (!m) { m = o.material; m.metalness = 0; if (plant) { m.side = THREE.DoubleSide; m.transparent = false; m.alphaTest = 0.45; m.roughness = 0.9; } snowy(m, plant ? 0.8 : 1, /rock/.test(m.name + o.name + (o.parent?.name || ''))); mats.set(o.material, m); } return m; };
+    const shapes = (id, plant) => (by[id] || []).map((o) => ({ g: plain(o), m: mat(o, plant) }));
+    const rnd = mulberry32(77), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), N = new THREE.Vector3(), q2 = new THREE.Quaternion();
+    this.pools = [];
+    const slope = (x, z) => N.set(terrain.height(x - 0.8, z) - terrain.height(x + 0.8, z), 1.6, terrain.height(x, z - 0.8) - terrain.height(x, z + 0.8)).normalize();
+    const free = (x, z, r, path) => terrain.pathDistAt(x, z) > path && lakeDist(x, z) > 1.1 && colliders.blockTop(x, z, r, terrain.height(x, z) + 0.1) === -Infinity && Math.hypot(x - KHATA.x, z - KHATA.z) > 17;
+    const place = (x, z, s, yaw, sink = 0, tilt = 1) => { q.setFromAxisAngle(up, yaw); q2.setFromUnitVectors(up, slope(x, z)); q2.slerp(new THREE.Quaternion(), 1 - tilt).multiply(q); return new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.height(x, z) - sink, z), q2, new THREE.Vector3(s, s, s)); };
+
+    // ---- rocks: within reach the forest's boulders are the scanned ones
+    const lies = ({ g: { boundingBox: b } }) => { const x = b.max.x - b.min.x, z = b.max.z - b.min.z; return b.max.y < 0.46 * Math.max(x, z) && Math.min(x, z) > 0.6 * Math.max(x, z); };   // not the slabs meant for walls
+    const rk = [...shapes('rock_moss_set_01'), ...shapes('rock_moss_set_02')].filter(lies);
+    if (rk.length && forest.rocks) {
+      const items = forest.rocks.map((r, i) => {
+        const k = i % rk.length, b = rk[k].g.boundingBox, w = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2, h = b.max.y;
+        // same place, turn and size: its top where the collider's is, its foot in the ground
+        const s = r.s * 1.12 / w; q.copy(r.q);
+        return { x: r.x, z: r.z, k, rock: r, m: new THREE.Matrix4().compose(new THREE.Vector3(r.x, r.y - r.s * 0.14, r.z), q, new THREE.Vector3(s * (r.w || 1), Math.min(s * 1.1, r.s * 0.72 / h), s)) };
+      });
+      this.rocks = new Pool(scene, rk, items, 85, 40, true);
+    }
+    // ---- stumps and fallen trunks among the trees, most of them in sight of a path
+    const stumps = [], trunks = [], ps = PATH_SAMPLES.flat(), box = (id) => (by[id]?.length ? plain(by[id][0]).boundingBox : null);
+    const T = box('dead_tree_trunk_02');
+    for (let i = 0; i < 2600 && (stumps.length < 90 || trunks.length < 46); i++) {
+      let x, z; if (rnd() < 0.7) { const p = ps[Math.floor(rnd() * ps.length)], a = rnd() * 6.28, r = 3 + rnd() * 12; x = (p[0]) + Math.sin(a) * r; z = (p[1]) + Math.cos(a) * r; } else { const a = rnd() * 6.28, r = 120 + rnd() * 240; x = PLAY_CENTER.x + Math.sin(a) * r; z = PLAY_CENTER.z + Math.cos(a) * r; }
+      if (forestDensity(x, z) < 0.35 || coastDist(x, z) < 14 || slope(x, z).y < 0.9) continue;
+      const yaw = rnd() * 6.28;
+      if (stumps.length < 90 && rnd() < 0.65) { if (!free(x, z, 1.1, 2.6)) continue; const s = 0.75 + rnd() * 0.5; stumps.push({ x, z, k: 0, m: place(x, z, s, yaw, 0.02) }); colliders.addCircle(x, z, 0.42 * s, 'stump', terrain.height(x, z) - 0.5, terrain.height(x, z) + 0.36 * s); }
+      else if (T && trunks.length < 46) {
+        if (!free(x, z, 2.4, 3.4)) continue; const s = 1.15 + rnd() * 0.6; trunks.push({ x, z, k: 0, m: place(x, z, s, yaw, 0.05) });
+        colliders.addBox(x, z, 1.75 * s, 0.28 * s, yaw, 'log', terrain.height(x, z) - 0.8, terrain.height(x, z) + 0.6 * s);
+      }
+    }
+    if (by.tree_stump_01) this.pools.push(new Pool(scene, shapes('tree_stump_01'), stumps, 95, 40, true));
+    if (T) this.pools.push(new Pool(scene, shapes('dead_tree_trunk_02'), trunks, 110, 30, true));
+    // ---- flowers at the edges of the paths and round the orchard, nettles by stumps and trunks
+    const flowers = (id, n, scale, where) => {
+      const sh = shapes(id, true); if (!sh.length) return; const items = [];
+      for (let i = 0; i < n * 6 && items.length < n; i++) { const w = where(); if (!w) continue; const [x, z] = w; if (terrain.height(x, z) < 0.35 || coastDist(x, z) < 16) continue; const s = scale * (0.75 + rnd() * 0.6); items.push({ x, z, k: Math.floor(rnd() * sh.length), m: place(x, z, s, rnd() * 6.28, 0.01) }); }
+      const p = new Pool(scene, sh, items, 32, 90, false); p.flower = true; this.pools.push(p);
+    };
+    const byPath = (a, b) => () => { const p = ps[Math.floor(rnd() * ps.length)], t = rnd() * 6.28, r = a + rnd() * 2.6, cx = p[0], cz = p[1], x = cx + Math.sin(t) * r, z = cz + Math.cos(t) * r, d = terrain.pathDistAt(x, z); return d > a && d < b ? [x, z] : null; };
+    flowers('dandelion_01', 1500, 1.7, byPath(1.3, 3.4)); flowers('celandine_01', 1500, 1.6, () => { const w = byPath(1.4, 3.6)(); return w && forestDensity(...w) > 0.12 ? w : null; });
+    flowers('nettle_plant', 1000, 4.2, () => { const L = rnd() < 0.5 ? stumps : trunks, o = L[Math.floor(rnd() * L.length)]; if (!o) return null; const t = rnd() * 6.28, r = 0.8 + rnd() * 1.6; return [o.x + Math.sin(t) * r, o.z + Math.cos(t) * r]; });
+    // ---- a table by the water, a ring of stones for a fire
+    const put = (id, x, z, yaw, h) => { if (!by[id]?.length) return null; const g = new THREE.Group(); g.name = id; for (const s of shapes(id)) { const m = new THREE.Mesh(s.g, s.m); m.castShadow = m.receiveShadow = true; g.add(m); } const y = terrain.height(x, z); g.position.set(x, y, z); g.quaternion.setFromUnitVectors(up, slope(x, z)).multiply(q.setFromAxisAngle(up, yaw)); scene.add(g); colliders.addBox(x, z, id === 'stone_fire_pit' ? 0.7 : 1.05, id === 'stone_fire_pit' ? 0.7 : 1.45, yaw, id === 'stone_fire_pit' ? 'campfire' : 'table', y - 0.4, y + h); return g; };
+    const tx = LAKE_TABLE.x, tz = LAKE_TABLE.z, ty = 0.35; this.table = put('wooden_picnic_table', tx, tz, ty, 0.72); this.ring = put('stone_fire_pit', tx + 4.2, tz + 0.6, 0.4, 0.2);
+    const at = (lx, lz, y) => { const c = Math.cos(ty), s = Math.sin(ty), x = tx + lx * c + lz * s, z = tz - lx * s + lz * c; return new THREE.Vector3(x, terrain.height(x, z) + y, z); };
+    this.spots = { table: { seat: at(0.86, 0.3, 0.44), facing: ty - Math.PI / 2, approach: at(1.55, 0.35, 0) } };
+  }
+  update(env, cam) {
+    seasonU.uSnowN.value = env.snowCover; seasonU.uWetN.value = this.app.terrain.uniforms.uWet.value;
+    if (this.rocks?.update(cam)) this.app.forest.hideRocks((r) => r.near, this.rocks.items);
+    for (const p of this.pools) { p.update(cam); if (p.flower) for (const m of p.meshes) m.visible = m.count > 0 && env.snowCover < 0.4; }
+  }
+}

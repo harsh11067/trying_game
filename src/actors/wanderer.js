@@ -16,6 +16,9 @@ function capsule(r, len, mat, seg = 10) {
 }
 function joint(parent, x, y, z) { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; }
 
+// how far the legs stand apart (radians out from straight down, each side) and how much the toes turn out
+export const STANCE = { idle: 0.13, walk: 0.1, run: 0.075, toeIdle: 0.24, toeWalk: 0.15 };
+
 export class Wanderer {
   constructor() {
     const M = {
@@ -222,8 +225,45 @@ export class Wanderer {
     obj.rotation.z = damp(obj.rotation.z, z, k, dt);
   }
 
+  // knees bend for a moment before a jump, and again to soak up the landing
+  crouch(t) { this.crouchUp = true; this.crouchGoal = t > 0.1 ? 0.62 : 0.3; this.crouchT = t; }
+  land(v, fwd = 0) { this.crouchUp = false; this.crouchGoal = Math.min(0.85, 0.12 + v * 0.085) * (fwd > 2.5 ? 0.6 : 1); this.crouchT = 0.07 + Math.min(0.07, v * 0.008); this.fidget = null; }
+  airLeg(l) {
+    const A = this.airPose, k = A.k, tk = A.tuck, key = (t, v) => { let i = 0; while (i < t.length - 2 && k > t[i + 1]) i++; return v[i] + (v[i + 1] - v[i]) * sstep((k - t[i]) / (t[i + 1] - t[i])); };
+    if (!A.moving) return [key([0, 0.45, 1], [0.05, -0.75 - tk * 0.75, -0.3]), key([0, 0.45, 1], [0.1, 1.25 + tk * 0.8, 0.42]), key([0, 0.4, 1], [0.55, 0.35, -0.12])];
+    if (l.s === A.lead) return [key([0, 0.35, 0.72, 1], [-0.75, -1.22 - tk * 0.4, -0.85, -0.42]), key([0, 0.35, 0.72, 1], [1.1, 1.0 + tk * 0.55, 0.34, 0.2]), key([0, 0.5, 1], [0.2, 0.15, -0.2])];
+    return [key([0, 0.3, 0.68, 1], [0.52, 0.42, -0.42 - tk * 0.55, 0.05]), key([0, 0.3, 0.68, 1], [0.12, 0.95 + tk * 0.7, 1.5 + tk * 0.45, 0.75]), key([0, 0.5, 1], [0.55, 0.45, 0.1])];
+  }
+
+  // seated at the oars, facing the bow and pushing: rowL/rowR { ph, k } the two strokes (boat.js), ph 0..π in the water
+  // with the hands going forward and high, π..2π coming back low
+  rowing(dt, time, breathe) {
+    const R = this.row || (this.row = [{ ph: 0, k: 0 }, { ph: 0, k: 0 }]);
+    let lean = 0;
+    for (const l of this.legs) { this.rot(l.hip, -1.32, 0, l.s * 0.13, dt, 7); this.rot(l.knee, 0.95, 0, 0, dt, 7); this.rot(l.ankle, 0.05, 0, 0, dt, 7); l.skirt.rotation.x = -0.85; }
+    this.rot(this.hips, 0, 0, 0, dt, 6);
+    for (const a of this.arms) {
+      const o = R[a.s > 0 ? 0 : 1], fw = -Math.cos(o.ph) * o.k, up = Math.sin(o.ph) * o.k;       // −1 hands at the ribs … +1 reached out
+      this.rot(a.sh, -0.72 - 0.38 * fw - 0.1 * up, 0, a.s * (0.3 - 0.08 * fw), dt, 14);
+      this.rot(a.elbow, -1.15 + 0.72 * fw - 0.06 * up, 0, 0, dt, 14);
+      this.rot(a.hand, 0.15, 0, 0, dt, 10);
+      lean += fw * 0.5;
+    }
+    this.rot(this.spine, 0.1 + 0.16 * lean, 0, 0, dt, 9);
+    this.rot(this.chest, 0.02 + breathe * 0.03 + 0.08 * lean, 0, 0, dt, 9);
+    this.chest.scale.set(1 + breathe * 0.012, 1, 1 + breathe * 0.02);
+    this.rot(this.neck, -0.06 * lean, 0, 0, dt, 5); this.rot(this.head, 0.02 - 0.12 * lean, Math.sin(time * 0.21) * 0.25, 0, dt, 2.5);
+    return -0.5;
+  }
+
   update(dt, time, ctx = {}) {
     this.modeT += dt;
+    // jump: how far through the flight he is, and the springs around it
+    const air = this.air;
+    if (air) { const P = this.airPose ||= {}; P.k = air.fall ? Math.min(0.8, 0.45 + air.t) : Math.min(1, air.t / air.T); P.moving = air.moving; P.lead = air.lead; P.tuck = air.tuck || 0; }
+    this.airW = damp(this.airW || 0, air ? 1 : 0, air ? 17 : 13, dt); if (this.airW < 0.002) this.airW = 0;
+    this.crouchT = Math.max(0, (this.crouchT || 0) - dt);
+    this.crouchA = damp(this.crouchA || 0, this.crouchT > 0 ? this.crouchGoal : 0, this.crouchT > 0 ? 22 : air ? 20 : 7.5, dt); if (this.crouchA < 0.002) this.crouchA = 0;
     const spd = this.speed;
     const run = Math.min(1, Math.max(0, (spd - 2.2) / 2.5));
     const moving = spd > 0.15 && this.mode === 'move';
@@ -280,7 +320,7 @@ export class Wanderer {
           const m = -travel * (1 - st) / st;
           const k2 = k * k, k3 = k2 * k;
           z = (2 * k3 - 3 * k2 + 1) * z0 + (k3 - 2 * k2 + k) * m + (-2 * k3 + 3 * k2) * z1 + (k3 - k2) * m;
-          const lift = (0.11 + run * 0.34) * (0.6 + 0.4 * amp);
+          const lift = (0.125 + run * 0.34) * (0.6 + 0.4 * amp);
           const bump = k * Math.pow(1 - k, 1.6 - run * 0.4) / (run > 0.5 ? 0.21 : 0.177);
           y = y0 + (y1 - y0) * k + lift * bump;
           pitch = k < 0.3 ? pOff * (1 - sstep(k / 0.3)) : pStrike * sstep((k - 0.3) / 0.7);
@@ -318,16 +358,28 @@ export class Wanderer {
         const relaxed = (l.s > 0) === (this.weight < 0), w = Math.abs(this.weight);
         const iH = relaxed ? -0.06 * w : 0.015 * w, iK = relaxed ? 0.2 * w + 0.03 : 0.02, iA = -(iH + iK);
         hipA = iH + (hipA - iH) * mb; kneeA = iK + (kneeA - iK) * mb; ank = iA + (ank - iA) * mb;
-        l.hip.rotation.set(hipA - run * 0.04 * mb, 0, l.s * (0.03 + 0.015 * (1 - mb)));
+        // an easy, open stance: each foot keeps to its own track, toes a little out; standing wider still. The swinging
+        // leg rounds the planted one instead of brushing past it
+        const sw = g.stance ? 0 : Math.sin(Math.PI * Math.min(1, Math.max(0, (g.u - st) / (1 - st))));
+        const abd = STANCE.idle * (1 - mb) * (relaxed ? 1.15 : 0.85) + (STANCE.walk + (STANCE.run - STANCE.walk) * run + 0.035 * sw * amp) * mb;
+        const toe = STANCE.toeIdle * (1 - mb) * (relaxed ? 1.25 : 0.8) + STANCE.toeWalk * (1 - run * 0.6) * mb;
+        // soft knees for a crouch: winding up for a jump, soaking up a landing
+        const cr = this.crouchA; hipA -= cr; kneeA += cr * 2; ank -= cr;
+        // in the air: a stride's leap (one knee drives up, the other trails and folds under) or both knees drawn up
+        if (this.airW > 0.001) {
+          const [aH, aK, aA] = this.airLeg(l); const k = this.airW;
+          hipA += (aH - hipA) * k; kneeA += (aK - kneeA) * k; ank += (aA - ank) * k;
+        }
+        l.hip.rotation.set(hipA - run * 0.04 * mb, l.s * toe, l.s * abd);
         l.knee.rotation.set(kneeA, 0, 0);
-        l.ankle.rotation.set(ank, 0, 0);
+        l.ankle.rotation.set(ank, 0, -l.s * abd * 0.9);
         l.skirt.rotation.x = hipA * 0.55;
       }
-      bodyY = gy * mb + (-0.008 * Math.abs(this.weight)) * (1 - mb);
+      bodyY = (gy * mb + (-0.008 * Math.abs(this.weight)) * (1 - mb)) * (1 - this.airW) - 0.86 * (1 - Math.cos(this.crouchA)) - 0.004;
       // ---- pelvis: twists with the legs, hikes on the supporting side
       const pelvisYaw = moving ? -Math.cos(ph) * (0.1 + run * 0.05) * amp : 0;
-      this.rot(this.hips, 0, pelvisYaw, moving ? Math.sin(ph) * 0.04 * amp : this.weight * 0.045, dt, moving ? 20 : 4);
-      bodyX = moving ? 0 : this.weight * 0.03 + Math.sin(time * 0.6) * 0.006;
+      this.rot(this.hips, 0, pelvisYaw, moving ? Math.sin(ph) * 0.055 * amp : this.weight * 0.05, dt, moving ? 20 : 4);
+      bodyX = moving ? Math.sin(ph - 0.25) * 0.026 * amp * (1 - run * 0.4) : this.weight * 0.03 + Math.sin(time * 0.6) * 0.006;
       // lean into turns and accelerations
       bodyRotZ = moving ? THREE.MathUtils.clamp(-this.turn * 0.05 * amp * (1 + run), -0.14, 0.14) : 0;
       const lean = 0.04 * amp + run * 0.16 + THREE.MathUtils.clamp(this.accel * 0.03, -0.08, 0.12);
@@ -338,8 +390,13 @@ export class Wanderer {
         // standing, the arms hang loose and clear of the coat (a little out from the sides, elbows soft,
         // drifting with the breath); walking draws them in toward the swing
         const loose = 1 - Math.min(1, amp * 1.4);
-        const abd = 0.11 + 0.15 * loose + run * 0.05 + Math.sin(time * 0.55 + a.s * 1.3) * 0.015 * loose;
+        const abd = 0.11 + 0.15 * loose + 0.07 * mb + run * 0.05 + Math.sin(time * 0.55 + a.s * 1.3) * 0.015 * loose;
         let shX = sa + 0.07 * loose, shZ = a.s * (abd + 0.02 * breathe), el = -0.18 - 0.16 * loose - run * 1.2 * amp - Math.max(0, -sa) * 0.4, hd = -0.1 * amp - 0.05 - 0.08 * loose;
+        shX -= this.crouchA * 0.9 * (this.crouchUp ? -1 : 0.4); el -= this.crouchA * 0.7;      // arms go back winding up
+        if (this.airW > 0.001) {
+          const A = this.airPose, k = this.airW, swing = A.moving ? (a.s === A.lead ? 0.75 : -1.05) : -1.25 + 1.0 * A.k;
+          shX += (swing * (1 - 0.45 * Math.max(0, A.k - 0.55) / 0.45) - shX) * k; shZ += (a.s * (0.42 + 0.25 * Math.sin(Math.PI * A.k)) - shZ) * k; el += ((A.moving ? -0.75 : -0.45) - el) * k;
+        }
         const o = fo && fo[a === ra ? 'ra' : 'la'];
         if (o) { const k = fo.k; shX += (o[0] - shX) * k; shZ += (o[1] - shZ) * k; el += (o[2] - el) * k; hd += ((o[3] || 0) - hd) * k; }
         this.rot(a.sh, shX, 0, shZ, dt, moving ? 16 : 9);
@@ -347,7 +404,8 @@ export class Wanderer {
         this.rot(a.hand, hd, 0, 0, dt, 10);
       }
       // ---- torso: counter-rotates the pelvis, leans, breathes
-      this.rot(this.spine, lean, -pelvisYaw * 0.5, -bodyRotZ * 0.4, dt, 8);
+      const bow = this.crouchA * 0.75 + this.airW * (0.10 + 0.22 * (this.airPose?.tuck || 0) * Math.sin(Math.PI * (this.airPose?.k || 0)));
+      this.rot(this.spine, lean + bow, -pelvisYaw * 0.5, -bodyRotZ * 0.4, dt, 14);
       this.rot(this.chest, -0.02 + breathe * 0.025 * (1 - amp * 0.5) + (fo?.chest || 0) * (fo?.k || 0), -pelvisYaw * 0.9, 0, dt, 8);
       this.chest.scale.set(1 + breathe * 0.012, 1, 1 + breathe * 0.02);
       // ---- idle life: weight shifts and glances
@@ -363,6 +421,7 @@ export class Wanderer {
       const headY = this.lookYaw * 0.6 + pelvisYaw * 0.4 + (f?.name === 'back' ? 0.7 * fk * f.dir : 0);
       this.rot(this.neck, -lean * 0.3, this.lookYaw * 0.4 + (f?.name === 'back' ? 0.4 * fk * f.dir : 0), 0, dt, 6);
       this.rot(this.head, headP, headY, bodyRotZ * 0.5, dt, 6);
+    } else if (this.mode === 'row') { bodyY = this.rowing(dt, time, breathe);
     } else if (this.mode === 'sit' || this.mode === 'dangle') {
       const dangle = this.mode === 'dangle';
       for (const l of L) {
@@ -516,7 +575,7 @@ export class Wanderer {
 
     this.bendSkirt(time);
     // ---- whole body
-    const seated = this.mode === 'sit' || this.mode === 'dangle' || (this.mode === 'fish' && this.fishSeat);
+    const seated = this.mode === 'sit' || this.mode === 'row' || this.mode === 'dangle' || (this.mode === 'fish' && this.fishSeat);
     this.body.position.y = (this.mode === 'move' || this.mode === 'idle') && this.modeT > 0.4 ? bodyY : damp(this.body.position.y, bodyY, seated ? 4 : 8, dt);
     this.body.position.x = damp(this.body.position.x, bodyX, 4, dt);
     this.body.rotation.x = damp(this.body.rotation.x, bodyRotX, 3, dt);

@@ -138,7 +138,7 @@ export class Trail {
         if (!this.pathNear(x, z, 2.6)) {
           const k = Math.floor(rnd() * 3), sc = 0.7 + rnd() * 0.7;
           rocks[k].push(mtx(x, T.height(x, z) - 0.12, z, rnd() * 6.28, sc));
-          this.colliders.addCircle(x, z, [0.8, 0.45, 1.2][k] * sc, 'rock');
+          this.colliders.addCircle(x, z, [0.8, 0.45, 1.2][k] * sc, 'rock', T.height(x, z) - 2, T.height(x, z) + [0.75, 0.42, 1.0][k] * sc);
         }
       }
     }

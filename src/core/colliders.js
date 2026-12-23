@@ -1,3 +1,12 @@
+// What a thing's top is like, by tag: how high it stands over the ground at its middle (m), and whether he can stand on
+// it. Anything not listed is as tall as it was given (most walls: endless). Lets him jump over a fence, up on a bale.
+const TOPS = {
+  bale: [1.16, 'flat'], table: [0.78, 'flat'], stool: [0.46, 'flat'], bucket: [0.36, null], campfire: [0.4, null], logbench: [0.48, 'flat'],
+  cart: [0.95, 'flat'], woodpile: [1.0, 'flat'], coal: [0.7, 'dome'], barrel: [0.95, 'flat'], cairn: [1.1, null], marker: [1.0, null], fence: [1.08, null],
+  sack: [0.85, 'dome'], boat: [0, 'flat'], bench: [0, 'flat'], drywall: [0, 'flat'], terrace: [0, 'flat'], crates: [0, 'flat'], crate: [0.6, 'flat'], log: [0, 'flat'], plinth: [0, 'flat'], stump: [0, 'flat'], rock: [0, 'dome'],
+};
+// round walls and big trunks the camera must not look through from the inside
+const OPAQUE = new Set(['cabin', 'barn', 'wall', 'trunk', 'chimney', 'store', 'khata', 'tower', 'stack', 'cedar', 'bale']);
 // Tiny spatial hash of circle/box colliders + raised walkable surfaces (stairs, decks, dock), and two kinds for round
 // buildings: a ring (a round wall, kept out of from inside and from outside, with doorways through it) and a sector
 // (a wedge of an annulus to keep out of: the void beside a spiral stair, the low space under it).
@@ -13,6 +22,7 @@ export class Colliders {
     this.insert(c, x - r, z - r, x + r, z + r);
     return c;
   }
+  remove(c) { for (const l of this.map.values()) { const i = l.indexOf(c); if (i >= 0) l.splice(i, 1); } }
   // oriented box: centre, half sizes, yaw
   addBox(x, z, hx, hz, yaw = 0, tag = null, minY = -1e9, maxY = 1e9) {
     const b = { type: 'b', x, z, hx, hz, cos: Math.cos(yaw), sin: Math.sin(yaw), tag, minY, maxY };
@@ -35,10 +45,54 @@ export class Colliders {
     this.insert(o, x - r1 - 0.5, z - r1 - 0.5, x + r1 + 0.5, z + r1 + 0.5);
     return o;
   }
+  // the height of a collider's top above (d = how far from its middle a dome is touched)
+  topOf(o, x, z, r = 0) {
+    if (o.stand !== 'dome') return o.maxY;
+    const d = Math.max(0, Math.hypot(x - o.x, z - o.z) - r) / (o.r || Math.max(o.hx, o.hz));
+    return o.base + (o.maxY - o.base) * Math.sqrt(Math.max(0, 1 - 0.8 * Math.min(1, d) ** 2));
+  }
+  // once the ground is known: give every obstacle its real height, so it can be stepped on, jumped over or stood upon
+  settle(height) {
+    const seen = new Set();
+    for (const arr of this.map.values()) for (const o of arr) {
+      if (seen.has(o)) continue; seen.add(o);
+      o.cam = OPAQUE.has(o.tag);
+      const T = TOPS[o.tag]; if (!T || (o.type !== 'c' && o.type !== 'b')) continue;
+      const g = height(o.x, o.z);
+      if (o.maxY > 1e8 && T[0]) o.maxY = g + T[0];
+      if (o.maxY < 1e8 && T[1]) { o.stand = T[1]; o.base = Math.min(g, o.maxY - 0.05); }
+    }
+  }
+  // is o in the way of feet at height y (he steps up on low tops by himself)
+  _clears(o, x, z, r, y, step) { return y < o.minY || (o.stand ? y + step >= this.topOf(o, x, z, r) : y > o.maxY); }
+  _touches(o, x, z, r) {
+    const dx = x - o.x, dz = z - o.z;
+    if (o.type === 'c') return dx * dx + dz * dz < (o.r + r) ** 2;
+    if (o.type === 'b') return Math.abs(dx * o.cos - dz * o.sin) < o.hx + r && Math.abs(dx * o.sin + dz * o.cos) < o.hz + r;
+    const X = dx * o.cos - dz * o.sin, Y = dx * o.sin + dz * o.cos, d = Math.hypot(X, Y);
+    if (o.type === 'r') { const [ri, ro] = o.rad(0); if (d < ri - r || d > ro + r) return false; return !o.doors.some((g) => X * g.c + Y * g.s > 0 && Math.abs(-X * g.s + Y * g.c) < g.half - r * 0.5); }
+    return false;
+  }
+  // the highest thing in the way of a body of radius r standing at (x, z) with feet at y: -Infinity if it is clear
+  blockTop(x, z, r, y, step = 0.3) {
+    let top = -Infinity;
+    for (const o of this.near(x, z)) if (!this._clears(o, x, z, r, y, step) && this._touches(o, x, z, r)) top = Math.max(top, o.type === 'c' || o.type === 'b' ? this.topOf(o, x, z, r) : Infinity);
+    return top;
+  }
+  // look along (dx, dz) for something to jump: { near, far, top } distances to its near and far side, or null
+  ahead(x, z, dx, dz, reach, r, y) {
+    let hit = null;
+    for (let s = 0; s <= reach + 3.2; s += 0.07) {
+      const top = this.blockTop(x + dx * s, z + dz * s, r, y, 0.05);
+      if (top > -Infinity) { if (!hit) { if (s > reach) return null; hit = { near: s, far: s, top }; } hit.far = s; hit.top = Math.max(hit.top, top); }
+      else if (hit && s - hit.far > 0.25) break;
+    }
+    return hit;
+  }
   insert(o, x0, z0, x1, z1) {
-    const c = this.cell;
-    for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++)
-      for (let j = Math.floor(z0 / c); j <= Math.floor(z1 / c); j++) {
+    const c = this.cell, m = 0.5;
+    for (let i = Math.floor((x0 - m) / c); i <= Math.floor((x1 + m) / c); i++)
+      for (let j = Math.floor((z0 - m) / c); j <= Math.floor((z1 + m) / c); j++) {
         const k = this.key(i, j);
         let arr = this.map.get(k);
         if (!arr) { arr = []; this.map.set(k, arr); }
@@ -60,16 +114,14 @@ export class Colliders {
     return this.map.get(this.key(Math.floor(x / this.cell), Math.floor(z / this.cell))) || [];
   }
   // push a circle of radius r at (x,z) out of colliders; y = feet height for boxes with vertical extent
-  resolve(p, r, y = 0) {
-    for (let iter = 0; iter < 2; iter++) {
-      const seen = new Set();
-      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
-        const arr = this.map.get(this.key(Math.floor(p.x / this.cell) + di, Math.floor(p.z / this.cell) + dj));
-        if (!arr) continue;
+  resolve(p, r, y = 0, step = 0.3) {
+    for (let iter = 0; iter < 4; iter++) {
+      const x0 = p.x, z0 = p.z;
+      {
+        const arr = this.near(p.x, p.z);
         for (const o of arr) {
-          if (seen.has(o)) continue; seen.add(o);
           if (o.type === 'c') {
-            if (y < o.minY || y > o.maxY) continue;
+            if (this._clears(o, p.x, p.z, r, y, step)) continue;
             const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), m = o.r + r;
             if (d < m && d > 1e-5) { p.x = o.x + (dx / d) * m; p.z = o.z + (dz / d) * m; }
           } else if (o.type === 'r' || o.type === 's') {
@@ -106,7 +158,7 @@ export class Colliders {
             p.x = o.x + X * o.cos + Y * o.sin;
             p.z = o.z - X * o.sin + Y * o.cos;
           } else {
-            if (y < o.minY || y > o.maxY) continue;
+            if (this._clears(o, p.x, p.z, r, y, step)) continue;
             // to local
             const dx = p.x - o.x, dz = p.z - o.z;
             const lx = dx * o.cos - dz * o.sin, lz = dx * o.sin + dz * o.cos;
@@ -121,6 +173,7 @@ export class Colliders {
           }
         }
       }
+      if (Math.abs(p.x - x0) + Math.abs(p.z - z0) < 1e-5) break;     // settled: nothing pushed him
     }
   }
 
@@ -141,6 +194,12 @@ export class Colliders {
       if (Math.abs(lx) > s.hx || Math.abs(lz) > s.hz) continue;
       const h = s.heightFn(lx, lz, feetY + stepUp);
       if (h <= feetY + stepUp && h > best) { best = h; hit = s; }
+    }
+    // the tops of things he has climbed or jumped on to
+    for (const o of this.near(x, z)) {
+      if (!o.stand || feetY + stepUp < o.base || !this._touches(o, x, z, o.type === 'c' ? 0 : 0.08)) continue;
+      const h = this.topOf(o, x, z);
+      if (h <= feetY + Math.min(stepUp, 0.36) && h > best) { best = h; hit = o; }
     }
     return { y: best, surface: hit };
   }

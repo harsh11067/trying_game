@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { heightAt, lakeDist, forestDensity, PATH_SAMPLES, PLAY_CENTER, TREEHOUSE, CABINS, FACTORY, factoryYardDist, coastDist, cliffAt, bearingOf, MOUNT, LIGHTHOUSE, lighthouseBareDist, CEDAR_WOOD } from './layout.js';
+import { heightAt, lakeDist, forestDensity, PATH_SAMPLES, PLAY_CENTER, TREEHOUSE, CABINS, FACTORY, factoryYardDist, coastDist, cliffAt, bearingOf, MOUNT, LIGHTHOUSE, KHATA, khataBareDist, LAKE_TABLE, lighthouseBareDist, CEDAR_WOOD } from './layout.js';
 import { GLSL_NOISE, clamp, smoothstep, fbm } from '../core/noise.js';
+import { layerUniforms, GLSL_LAYERS } from './layers.js';
 import { GROUND_AVG, LITTER_AVG, MOSS_AVG } from './grassatlas.js';
 
 // grazed ground around the herds: short lawn instead of meadow
@@ -57,6 +58,20 @@ function bakeGroundMap() {
       if (d < pathD[idx]) pathD[idx] = Math.max(0, d);
     }
   }
+  {
+    const R = 17, k0 = Math.floor((KHATA.x - R - MAP_ORIGIN.x) / cell), j0 = Math.floor((KHATA.z - R - MAP_ORIGIN.z) / cell), n = Math.ceil(2 * R / cell);
+    for (let j = j0; j <= j0 + n; j++) for (let k = k0; k <= k0 + n; k++) {
+      const d = khataBareDist(MAP_ORIGIN.x + (k + 0.5) * cell, MAP_ORIGIN.z + (j + 0.5) * cell), idx = j * N + k;
+      if (d < pathD[idx]) pathD[idx] = d;
+    }
+  }
+  {
+    const R = 7, k0 = Math.floor((LAKE_TABLE.x - R - MAP_ORIGIN.x) / cell), j0 = Math.floor((LAKE_TABLE.z - R - MAP_ORIGIN.z) / cell), n = Math.ceil(2 * (R + 2) / cell);
+    for (let j = j0; j <= j0 + n; j++) for (let k = k0; k <= k0 + n; k++) {
+      const x = MAP_ORIGIN.x + (k + 0.5) * cell - LAKE_TABLE.x, z = MAP_ORIGIN.z + (j + 0.5) * cell - LAKE_TABLE.z, idx = j * N + k;
+      pathD[idx] = Math.min(pathD[idx], Math.max(0, Math.hypot(x, z) - 1.9 + 0.3 * Math.sin(3 * Math.atan2(z, x))), Math.max(0, Math.hypot(x - 4.2, z - 0.6) - 1.5));
+    }
+  }
   // forest density is smooth: work it out on every other texel and fill the rest in between (a quarter of the calls)
   const H = N / 2 + 1, fd = new Float32Array(H * H);
   for (let j = 0; j < H; j++) for (let k = 0; k < H; k++) fd[j * H + k] = forestDensity(MAP_ORIGIN.x + (2 * k + 0.5) * cell, MAP_ORIGIN.z + (2 * j + 0.5) * cell);
@@ -96,6 +111,8 @@ function bakeGroundMap() {
       for (const c of CABINS) pasture = Math.max(pasture, 1 - smoothstep(9, 15, Math.hypot(x - c.x, z - c.z)));
       pasture = Math.max(pasture, 1 - smoothstep(15, 22, Math.hypot(x - FACTORY.x, z - FACTORY.z)));
       pasture = Math.max(pasture, 1 - smoothstep(9, 12, Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z)));
+      pasture = Math.max(pasture, 1 - smoothstep(13, 20, Math.hypot(x - KHATA.x - 2, z - KHATA.z - 3)));
+      pasture = Math.max(pasture, 1 - smoothstep(7, 12, Math.hypot(x - LAKE_TABLE.x - 2, z - LAKE_TABLE.z)));
       const wild = smoothstep(0.5, 0.64, fbm(x * 0.015 + 13.1, z * 0.015 - 31.7, 3) * 0.5 + 0.5)
         * smoothstep(3, 8, pathD[i]) * smoothstep(16, 28, Math.hypot(x - TREEHOUSE.x, z - TREEHOUSE.z)) * (1 - pasture);
       // a fringe of tall grass along the lake, just above the reeds
@@ -185,7 +202,7 @@ export class Terrain {
     };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.uniforms);
+      Object.assign(sh.uniforms, this.uniforms, layerUniforms);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNorm;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz; vWNorm = normalize(mat3(modelMatrix) * objectNormal);');
@@ -196,7 +213,8 @@ export class Terrain {
           uniform vec3 uGrassA, uGrassB; uniform float uSnow, uWet, uAutumn, uTime;
           uniform sampler2D uGrassTex; uniform vec3 uGroundAvg;
           uniform sampler2D uLitter, uMoss; uniform vec3 uLitterAvg, uMossAvg, uCedar;
-          ${GLSL_NOISE}`)
+          ${GLSL_NOISE}${GLSL_LAYERS} vec3 gN;`)
+        .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(normalize(vWNorm) + gN, 0.0)).xyz);')
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 guv = (vWPos.xz - uMapOrigin) / uMapSize;
           vec4 gm = texture2D(uGround, guv);
@@ -230,16 +248,23 @@ export class Terrain {
           float cedarW = 1.0 - smoothstep(uCedar.z * 0.7, uCedar.z, distance(vWPos.xz, uCedar.xy));
           forest = mix(forest, mossC * vec3(0.92, 1.05, 0.85) * (0.85 + 0.25 * n3), cedarW * smoothstep(-0.45, 0.25, n2 + 0.3 * n1) * 0.8);
           float fmask = max(gm.g, smoothstep(230.0, 300.0, length(vWPos.xz - vec2(0.0,-20.0))));
+          // the lie of twigs, roots and leaves (normals), which also darkens the hollows between them
+          vec3 dnF; vec3 fl = layGround(3, vWPos.xz * 0.42, n1, dnF); forest *= mix(1.0, dot(fl, vec3(0.333)), 0.55);
+          gN = dnF * mix(0.25, 0.75, fmask);
           vec3 col = mix(grass, forest, fmask * 0.85);
           // dirt path with ruts
           vec3 dirt = mix(vec3(0.29,0.22,0.15), vec3(0.4,0.31,0.21), 0.5 + 0.5 * n3);
-          dirt *= pow(clamp(texture2D(uLitter, vWPos.xz * 0.23 + 0.5).rgb / uLitterAvg, 0.0, 2.5), vec3(0.55));
-          col = mix(col, dirt, gm.r * (0.85 + 0.15 * n2));
+          // trodden earth and small stones, the stones standing out at the edges of the way
+          vec3 dnT; vec3 tr = layGround(1, vWPos.xz * 0.4, n2, dnT); dirt *= mix(vec3(1.0), tr, 0.85);
+          float pw = clamp(gm.r * (0.85 + 0.15 * n2) + (dot(tr, vec3(0.333)) - 1.0) * 0.5 * gm.r * (1.0 - gm.r) * 4.0, 0.0, 1.0);
+          col = mix(col, dirt, pw); gN = mix(gN, dnT * 0.95, pw);
           // shore mud & sand
           float rC = length(vWPos.xz - vec2(0.0, -20.0));
           float seaSide = smoothstep(250.0, 290.0, rC);
           vec3 sand = mix(vec3(0.46,0.40,0.30), vec3(0.32,0.27,0.2), smoothstep(0.6, -0.6, vWPos.y));
-          col = mix(col, sand, gm.a * smoothstep(1.4, 0.3, vWPos.y) * (1.0 - seaSide));
+          vec3 dnS; vec3 sd = layGround(0, vWPos.xz * 0.36, n2, dnS); sand *= mix(vec3(1.0), sd, 0.9);
+          float sw1 = gm.a * smoothstep(1.4, 0.3, vWPos.y) * (1.0 - seaSide);
+          col = mix(col, sand, sw1); gN = mix(gN, dnS * 0.8, sw1);
           // the sea's beaches: pale grey-gold sand, darker and glossy where the swash wets it, a ragged line of
           // dried seaweed and driftwood bits where the last high tide left it, shell grit, footprints of birds
           vec3 dry = mix(vec3(0.56,0.5,0.4), vec3(0.64,0.58,0.46), 0.5 + 0.5 * n2) * (0.9 + 0.1 * n3);
@@ -249,11 +274,13 @@ export class Terrain {
           float wetL = 0.24 + 0.1 * snoise(vWPos.xz * 0.15 + uTime * 0.02);
           vec3 beachC = mix(wet, dry, smoothstep(wetL - 0.12, wetL + 0.12, vWPos.y));
           beachC = mix(beachC, dry * 0.86, smoothstep(wetL + 0.5, wetL + 0.1, vWPos.y) * smoothstep(wetL, wetL + 0.2, vWPos.y)); // damp
+          beachC *= mix(vec3(1.0), sd, 0.7);
           float wrack = smoothstep(0.08, 0.0, abs(vWPos.y - 1.25 - 0.25 * snoise(vWPos.xz * 0.09))) * smoothstep(0.1, 0.5, snoise(vWPos.xz * 0.7) + 0.3);
           beachC = mix(beachC, vec3(0.16,0.13,0.09), wrack * 0.75);
           // the dune bank: sand thinning into the grass above it
           float dune = smoothstep(3.4 + 0.8 * n2, 1.6, vWPos.y);
-          col = mix(col, beachC, gm.a * seaSide * max(dune, smoothstep(0.85, 1.0, gm.a)));
+          float sw2 = gm.a * seaSide * max(dune, smoothstep(0.85, 1.0, gm.a));
+          col = mix(col, beachC, sw2); gN = mix(gN, dnS * mix(0.3, 0.8, smoothstep(wetL, wetL + 0.3, vWPos.y)), sw2);
           // underwater darkening
           col *= mix(1.0, 0.55, smoothstep(0.0, -2.5, vWPos.y));
           // rock on steep slopes and high rim
@@ -281,10 +308,15 @@ export class Terrain {
           // the lighthouse mount keeps its turf on all but the steepest faces
           float mountM = 1.0 - smoothstep(32.0, 48.0, length(vWPos.xz - vec2(${MOUNT.x.toFixed(1)}, ${MOUNT.z.toFixed(1)})));
           float rockT = mix(0.28, 0.5, mountM);
-          col = mix(col, rock, smoothstep(rockT, rockT + 0.22, slope + n2 * 0.06));
+          float rw = smoothstep(rockT, rockT + 0.22, slope + n2 * 0.06);
+          if (rw > 0.01) {      // broken stone on the faces, two sizes of it
+            vec3 dA, dB, wn = normalize(vWNorm); vec3 ra = layTri(2, vWPos * 0.21, wn, dA), rb = layTri(2, vWPos * 0.047 + 0.3, wn, dB);
+            vec3 rk = ra * rb; rock *= mix(vec3(dot(rk, vec3(0.333))), rk, 0.4) * 1.05; gN = mix(gN, (dA + dB * 0.8) * 0.95, rw);
+          }
+          col = mix(col, rock, rw);
           // snow
           float snow = uSnow * smoothstep(0.35, 0.75, vWNorm.y + n2 * 0.15) * (1.0 - gm.a * 0.6);
-          col = mix(col, vec3(0.9,0.93,0.97), snow);
+          col = mix(col, vec3(0.68,0.715,0.77) * (0.94 + 0.06 * n3), snow); gN *= 1.0 - 0.75 * snow;
           // wet
           col *= 1.0 - uWet * 0.28;
           diffuseColor.rgb = col;`)

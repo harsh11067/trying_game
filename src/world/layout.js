@@ -2,6 +2,7 @@
 // Units are metres. +Z points toward the viewer at start (south), the lake and the
 // big mountains lie to the north (-Z), like the dream picture.
 import { fbm, noise2, smoothstep, clamp } from '../core/noise.js';
+import { KG } from './khata_ground.js';
 
 export const WATER_LEVEL = 0;
 
@@ -70,6 +71,8 @@ export const PATHS = [
   [[160, -30], [200, -90], [215, -150]],
   // the ridge trail up the hill north of the lake (HIKE)
   'HIKE',
+  // off the ridge trail down to grandma's house on the lake, round by the west side to the front ledge
+  [[108, -251], [98, -243], [89, -233], [86, -222], [88.5, -213], [95.5, -209.4]],
   // south from the treehouse through the woods, slanting down the dune bank to the cove's beach
   [[-46, 66], [-36, 104], [-28, 150], [-19, 188], [-11, 224], [-6, 248], [-16, 262], [-4, 276], [2, 296]],
 ];
@@ -103,6 +106,41 @@ export const PLAY_RADIUS = 330;
 export const ISLAND = { r: 372, swim: 46 };            // mean coast radius; how far out you may swim
 // The lighthouse stands on a small steep mountain at the end of the headland; the west forest trail climbs it.
 export const MOUNT = { x: -290, z: 243, h: 30, s: 27 };
+// Grandma's house (khata.js): on a point of the lake's north shore, its front and its boat shed to the water. x, z the
+// middle of the house, y its floor. The ground about it is the diorama's own (KG), let into the hillside.
+export const KHATA = { x: 98, z: -216, y: 3.2, yaw: 0.1153 };
+const KC = Math.cos(KHATA.yaw), KS = Math.sin(KHATA.yaw);
+export const khataLocal = (x, z) => { const dx = x - KHATA.x, dz = z - KHATA.z; return [dx * KC - dz * KS, dx * KS + dz * KC]; };
+export const khataWorld = (lx, lz) => [KHATA.x + lx * KC + lz * KS, KHATA.z - lx * KS + lz * KC];
+const boxD = (x, z, x0, x1, z0, z1) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+const CHANNEL = [[6.2, 10.5], [9.2, 12.4], [10, 15], [8, 20], [4, 27]];
+export function khataChannelDist(lx, lz) {
+  let best = 99;
+  for (let i = 0; i < CHANNEL.length - 1; i++) {
+    const [ax, az] = CHANNEL[i], [bx, bz] = CHANNEL[i + 1], vx = bx - ax, vz = bz - az, t = clamp(((lx - ax) * vx + (lz - az) * vz) / (vx * vx + vz * vz), 0, 1);
+    best = Math.min(best, Math.hypot(lx - ax - vx * t, lz - az - vz * t) - 2.2 * smoothstep(12.2, 16, az + vz * t));      // it opens out beyond the shed
+  }
+  return Math.max(0, best);
+}
+function khataGround(x, z, h) {
+  const [lx, lz] = khataLocal(x, z), d = boxD(lx, lz, -7.5, 11, -6, 12.5);
+  if (d > 13) return h;
+  const u = clamp(lx - KG.x0, 0, KG.n - 1.001), v = clamp(lz - KG.z0, 0, KG.n - 1.001), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  let g = ((KG.h[j][i] * (1 - a) + KG.h[j][i + 1] * a) * (1 - b) + (KG.h[j + 1][i] * (1 - a) + KG.h[j + 1][i + 1] * a) * b) / 100;
+  g = Math.min(g, -0.12 - 0.35 * (1 - smoothstep(0, 1.6, boxD(lx, lz, -6.9, 8.2, -4, 5.2))));       // never up through the floors
+  g = Math.max(g, -0.3 - 3 * smoothstep(1.4, 4.5, Math.hypot(lx + 2.2, lz - 6.2)));                  // an easy step up to the front ledge
+  h = KHATA.y + g + (h - KHATA.y - g) * smoothstep(0, 13, d);
+  // water enough to float the boat: under its shed and out to the open lake
+  const c = khataChannelDist(lx, lz);
+  return c < 4.6 ? Math.min(h, -0.62 + 3.4 * smoothstep(1.3, 4.6, c)) : h;
+}
+// metres from anything of the house that stands on the ground (nothing grows there)
+export function khataBareDist(x, z) {
+  const [lx, lz] = khataLocal(x, z);
+  return Math.min(boxD(lx, lz, -7, 7.9, -4, 5.3), Math.max(0, Math.hypot(lx + 4.9, lz - 9.93) - 3.1), boxD(lx, lz, 6.3, 9.6, -4, 2.6));
+}
+// a table and a ring of fire stones on the bank by the dock, the grass trodden short round them
+export const LAKE_TABLE = { x: DOCK.x + 14, z: DOCK.z + 11 };
 export const LIGHTHOUSE = { x: -291, z: 245, pad: 44.5, r: 9 };  // pad: the levelled summit terrace
 export const COVE = { x: 2, z: 300 };                  // the top of the beach in the south cove
 // the old cedar wood: giant mossy sugi along the west forest trail, on the way to the lighthouse
@@ -277,6 +315,7 @@ function heightBase(x, z) {
   }
   // the island's edge and the sea floor
   h = coastShape(x, z, h);
+  h = khataGround(x, z, h);
   // the lantern works' yard: level, blended back into the slope over 9 m
   const fy = factoryYardDist(x, z);
   if (fy < 9) h = FACTORY.pad + (h - FACTORY.pad) * smoothstep(0, 9, fy);
@@ -388,5 +427,6 @@ export function forestDensity(x, z) {
     d *= smoothstep(minD, minD + 14, cd);
     d *= smoothstep(20, 34, Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z));
   }
+  d *= smoothstep(19, 32, Math.hypot(x - KHATA.x - 2, z - KHATA.z - 3));
   return clamp(d, 0, 1);
 }

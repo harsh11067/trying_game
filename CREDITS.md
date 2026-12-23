@@ -26,9 +26,52 @@ an entry there and here whenever a new asset goes in.
 | Ponderosa pines | Sketchfab upload "Pine forest at sunset", author unknown (trees made with Florasynth) | unconfirmed | Three mature trees and two young ones were taken from the stand. Their branches were decimated in Blender |
 | Photo grass clumps (field grass, sedges, rushes) | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Its grass sprite atlas, recombined with the opacity map into `public/textures/grass_atlas.webp` (`work/build_grass_atlas.py`) and re-tinted per season in the shader |
 | Grass blades, strands and lush ground texture | Sketchfab upload "Pine forest at sunset", author unknown | unconfirmed | Blade textures packed into the same atlas; its grass photo is tiled (anti-tiling, re-tinted) under the meadows as `public/textures/grass_ground.jpg` |
+| Grandma’s house: the building, tower, boat, boat shed, terrace and garden | "DAE Diorama – Grandma’s House" download you supplied. The files inside are named `1GGP04_Kosik_Artem_Diorama_ma`, so the author is probably Artem Kosik | **unconfirmed** | Taken apart in Blender (`work/blender/khata.py`): real walls, floors, doors that swing, two rooms, a clay stove, and the boat made rowable. Packed by `work/khata_pack.mjs` |
 
 Other models added later by the wildlife work (more birds and animals) are listed in
 `src/data/credits.js` as they go in. Mirror them here.
+
+## Poly Haven (CC0)
+
+These come from [Poly Haven](https://polyhaven.com) under CC0. No credit is required; it is given gladly. Models were
+simplified and packed by `work/khata_pack.mjs`, ground surfaces by `work/ground_pack.py`.
+
+**Grandma’s house: furniture and kitchen things**
+
+| Author | Assets |
+|---|---|
+| Aron Łyczek | Vintage Day Bed |
+| Balen | Wooden Broom |
+| James Ray Cock | Antique Ceramic Vase 01, Wooden Bucket 01, Wooden Lantern 01 |
+| Jan Martens | Carved Wooden Plate |
+| Kirill Sannikov | Painted Wooden Bench, Painted Wooden Cabinet, Painted Wooden Cabinet 02, Painted Wooden Chair 02, Painted Wooden Nightstand, Painted Wooden Shelves, Painted Wooden Sofa, Painted Wooden Stool, Painted Wooden Table |
+| Kuutti Siitonen | Jug 01, Pot Enamel 01, Wicker Basket 01, Wicker Basket 02, Wooden Bowl 02, Yellow Onion |
+| Monsta3D | Vintage Oil Lamp |
+| Oliver Harries | Food Apple 01, Wooden Bowl 01 |
+| PierreB3D | Fishermans Hat |
+| Rico Cilliers | Brass Pot 01, Brass Pot 02, Treasure Chest |
+| Rico Cilliers & Yann Kervran | Mantel Clock 01 |
+| Sofia Pahaoja | Spinning Wheel 01 |
+
+**Rocks, stumps, fallen trunks, wild plants, the lake table and fire ring**
+
+| Author | Assets |
+|---|---|
+| Jenelle van Heerden & Rico Cilliers | Dead Tree Trunk 02 |
+| Kless Gyzen | Rock Moss Set 01, Rock Moss Set 02 |
+| Rico Cilliers & Rob Tuytel | Celandine 01, Dandelion 01, Nettle Plant |
+| Rob Tuytel | Tree Stump 01 |
+| Sebastian Platen | Stone Fire Pit |
+| Ulan Cabanilla | Wooden Picnic Table |
+
+**Surfaces: sand, trail, rock face, forest floor, plaster, floorboards, planks, beams**
+
+| Author | Assets |
+|---|---|
+| Amal Kumar | Rocky Trail |
+| Charlotte Baglioni & Jenelle van Heerden | Old Wooden Floor 02 |
+| Dario Barresi & Rico Cilliers | Rock Face 03 |
+| Rob Tuytel | Brown Planks 03, Coast Sand 01, Forest Ground 01, Rough Wood, White Plaster Rough 01 |
 
 ## Type
 
@@ -67,6 +110,8 @@ sound is synthesised too: wind, rain, water, birdsong, crickets, footsteps and t
 
 ## Open questions
 
+- **Grandma’s house diorama: author and licence unconfirmed.** Find the page it was downloaded from and fill in both
+  here and in `src/data/credits.js`. Until then, treat it as not cleared for a public or commercial release.
 - **Painted horse: author and licence unconfirmed.** Find the original Sketchfab page, then fill in
   the author and licence here and in `src/data/credits.js`. If the licence turns out to be anything
   other than CC0, CC-BY or similar, replace the model.

@@ -1,5 +1,5 @@
 // Little wooden huts scattered across the meadow, stone-and-wood lanterns along the paths,
-// a split-rail fence, and the fishing dock with a rowing boat.
+// a split-rail fence, and the fishing dock.
 import * as THREE from 'three';
 import { CABINS, DOCK, PATH_SAMPLES, WATER_LEVEL } from './layout.js';
 import { woodBox, planksTexture, shinglesTexture, windowTexture, paperTexture } from './materials.js';
@@ -115,7 +115,7 @@ export class Village {
       g.updateMatrixWorld(true);
       const top = new THREE.Vector3(W * 0.3, 0.5 + H + RH * 0.6 + 0.8, -D * 0.12).applyMatrix4(g.matrixWorld);
       this.chimneys.push({ pos: top, smoking: rnd() < 0.75 });
-      colliders.addBox(c.x, c.z, W / 2 + 0.25, D / 2 + 0.25, c.yaw, 'cabin');
+      colliders.addBox(c.x, c.z, W / 2 + 0.25, D / 2 + 0.25, c.yaw, 'cabin', -1e9, y + 0.5 + H + RH * 0.75);
       // little woodpile / hay bale beside some huts
       if (rnd() < 0.7) {
         const bale = new THREE.Mesh(baleGeometry(), baleMaterial());
@@ -193,7 +193,8 @@ export class Village {
           root.add(r);
         }
       }
-      colliders.addBox((ax + bx) / 2, (az + bz) / 2, 0.12, len / 2, ang, 'fence');
+      // a collider a bay, each with the ground's own height, so the fence can be jumped anywhere along a slope
+      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; colliders.addBox(ax + (bx - ax) * t, az + (bz - az) * t, 0.12, len / n / 2 + 0.04, ang, 'fence'); }
     }
 
     // ---------------- dock
@@ -237,20 +238,6 @@ export class Village {
     colliders.addBox(DOCK.x, this.dockEnd.z - 0.75, DOCK.width / 2, 0.08, 0, 'dockedge', deckY - 0.3, deckY + 2);
     placeLantern(DOCK.x + DOCK.width / 2 + 0.4, DOCK.z + 3.5);
 
-    // rowing boat tied to the dock
-    const boat = new THREE.Group();
-    const hullShape = new THREE.Shape();
-    hullShape.moveTo(-0.7, 0.35); hullShape.quadraticCurveTo(-0.75, -0.25, 0, -0.32); hullShape.quadraticCurveTo(0.75, -0.25, 0.7, 0.35);
-    hullShape.lineTo(0.62, 0.35); hullShape.quadraticCurveTo(0.62, -0.17, 0, -0.24); hullShape.quadraticCurveTo(-0.62, -0.17, -0.62, 0.35); hullShape.closePath();
-    const hull = new THREE.Mesh(new THREE.ExtrudeGeometry(hullShape, { depth: 3.2, bevelEnabled: false, steps: 1 }), new THREE.MeshStandardMaterial({ color: '#5d3f2b', roughness: 0.8 }));
-    hull.position.z = -1.6; hull.castShadow = true; boat.add(hull);
-    const seat = woodBox(1.25, 0.06, 0.3, dockMat); seat.position.set(0, 0.15, 0); boat.add(seat);
-    const bow = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.9, 4, 1, false, Math.PI / 4), hull.material);
-    bow.rotation.x = Math.PI / 2; bow.position.set(0, 0.04, 2.05); bow.scale.set(1, 1, 0.55); boat.add(bow);
-    boat.position.set(DOCK.x + DOCK.width / 2 + 1.2, WATER_LEVEL + 0.05, DOCK.z - 8);
-    boat.rotation.y = 0.12;
-    scene.add(boat);
-    this.boat = boat;
     this.batched = batchStatic(root);
   }
 
@@ -265,9 +252,5 @@ export class Village {
       const flick = 0.92 + 0.08 * Math.sin(t * 9 + m.userData.phase) * Math.sin(t * 4.3 + m.userData.phase);
       m.emissiveIntensity = lamp * 3.2 * flick;
     }
-    // boat bobs gently
-    this.boat.position.y = 0.05 + Math.sin(t * 1.1) * 0.04;
-    this.boat.rotation.z = Math.sin(t * 0.9) * 0.025;
-    this.boat.rotation.x = Math.sin(t * 0.7 + 1) * 0.015;
   }
 }

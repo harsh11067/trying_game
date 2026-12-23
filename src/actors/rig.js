@@ -232,8 +232,18 @@ export class CharacterRig {
       this.hips.position.lerp(this.clipHips, k);
       if (tilt) this.hips.quaternion.premultiply(this._tq.identity().slerp(tilt.q, k));
       this.model.updateMatrixWorld(true);
+      if (this.name === 'run') this._openLegs(0.085 * k);
     }
     this._holders();
+  }
+
+  // the Mixamo run puts one foot straight in front of the other: turn each thigh out a little about his own forward
+  // axis (and the foot back level), so the legs swing free of each other
+  _openLegs(a) {
+    const b = this.rt.bones, f = this._fwd ||= new V(), q = this._oq ||= new Q(), pw = this._opw ||= new Q(), bw = this._obw ||= new Q();
+    f.set(0, 0, 1).applyQuaternion(this.model.quaternion);
+    const turn = (bone, ang) => { if (!bone) return; this.rt._wq(bone.parent, pw); this.rt._wq(bone, bw); q.setFromAxisAngle(f, ang).multiply(bw); bone.quaternion.copy(pw.invert().multiply(q)); bone.updateMatrixWorld(true); };
+    turn(b.hipL, a); turn(b.hipR, -a); turn(b.ankleL, -a * 0.9); turn(b.ankleR, a * 0.9);
   }
 
   // a body on the ground follows the ground: pitch along his length (head end vs foot end), roll
@@ -262,7 +272,7 @@ export class CharacterRig {
     if (this.action && !this.action._auto && this.target > 0) return;
     let want = null, ts = 1, wt = 1;
     if (p?.swimming && this.clips.swim) { want = 'swim'; ts = 0.8 + Math.min(1, w.speed / 1.4) * 0.4; }
-    else if (!p?.locked && w.mode === 'move' && w.speed > 2.4 && this.clips.run) { want = 'run'; ts = 0; wt = sstep((w.speed - 2.4) / 1.4); }
+    else if (!p?.locked && !(w.airW > 0.25 || w.air) && w.mode === 'move' && w.speed > 2.4 && this.clips.run) { want = 'run'; ts = 0; wt = sstep((w.speed - 2.4) / 1.4); }
     if (want) {
       if (this.name !== want && this.name !== want + '#2') this.play(want, { auto: true, loop: true, fade: want === 'run' ? 0.2 : 0.6, speed: ts });
       this.action.timeScale = ts;
@@ -272,7 +282,7 @@ export class CharacterRig {
         this.action.time = u * this.action.getClip().duration;
       }
       this.target = wt; this.rate = want === 'run' ? 5 : 1.6;
-    } else if (this.action?._auto) this.stop(0.3);
+    } else if (this.action?._auto) this.stop(w.air ? 0.12 : 0.3);
   }
 
   // loop a window of a clip by crossfading into a second copy of it near the end (the swim has

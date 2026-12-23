@@ -16,7 +16,8 @@ const watch = (page, bag) => {
 };
 
 // ------------------------------------------------------------------------------------------- 1. a real start
-{
+// PART=1 this alone, PART=2 the rest alone (to run them side by side or again)
+if (process.env.PART !== '2') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } }), page = await ctx.newPage(), errs = [];
   watch(page, errs);
   const t0 = Date.now();
@@ -36,8 +37,9 @@ const watch = (page, bag) => {
   await page.keyboard.down('Shift'); await page.keyboard.down('w'); await page.waitForTimeout(1500); await page.keyboard.up('w'); await page.keyboard.up('Shift');
   const p2 = await pos(); check('start', 'running (Shift+W)', Math.hypot(p2[0] - p1[0], p2[2] - p1[2]) > 4, `${Math.hypot(p2[0] - p1[0], p2[2] - p1[2]).toFixed(1)} m in 1.5 s`);
   await page.waitForTimeout(800);
-  await page.keyboard.press('Space'); await page.waitForTimeout(300);           // the jump is the cowboy's clip, not a change of height
-  check('start', 'jump (Space)', (await page.evaluate(() => window.__app.rig?.playing)) === 'jump');
+  await page.evaluate(() => { const p = window.__app.player; window.__top = 0; const y = p.pos.y, t = setInterval(() => { window.__top = Math.max(window.__top, p.pos.y - y); }, 15); setTimeout(() => clearInterval(t), 1500); });
+  await page.keyboard.press('Space'); await page.waitForTimeout(1600);
+  { const top = await page.evaluate(() => window.__top); check('start', 'jump (Space)', top > 0.4 && top < 2, `rose ${top.toFixed(2)} m`); }
   await page.waitForTimeout(2500);
 
   const state = () => page.evaluate(() => { const a = window.__app; return {
@@ -80,6 +82,7 @@ const watch = (page, bag) => {
   await page.close(); await ctx.close();
 }
 
+if (process.env.PART === '1') { console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`); process.exit(0); }
 // -------------------------------------------------------------------------------- 2. every activity, everywhere
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } }), page = await ctx.newPage(), errs = [];
 watch(page, errs);
@@ -90,7 +93,7 @@ await page.evaluate(() => {
   window.__step = (n) => { for (let i = 0; i < n; i++) window.__frame(); };
   window.__tp = (v) => { const p = a.player; p.pos.set(v.x, v.y, v.z); p.vel?.set?.(0, 0); p.vy = 0; p.swimming = false; p.surface = null; a.cam.target.set(v.x, v.y + 1.55, v.z); };
   window.__places = () => {
-    const th = a.treehouse, L = a.lighthouse, S = L.spots, tr = a.trail, F = a.factory.spots, cw = a.cedar.spots, T = a.orchard.trees[0];
+    const th = a.treehouse, L = a.lighthouse, S = L.spots, tr = a.trail, F = a.factory.spots, cw = a.cedar.spots, K = a.khata?.spots, T = a.orchard.trees[0];
     const g = (x, z) => ({ x, y: a.terrain.height(x, z), z });
     return [
       ['treehouse', 'branch', th.branchApproach], ['treehouse', 'bench', th.benchSeat], ['treehouse', 'door', th.doorPos],
@@ -105,6 +108,8 @@ await page.evaluate(() => {
       ['lighthouse', 'stove', S.rocker.approach], ['lighthouse', 'desk', S.desk.approach], ['lighthouse', 'telescope', S.scope.stand],
       ['lighthouse', 'bench', S.bench.approach], ['lighthouse', 'fog bell', S.bell],
       ['coast', 'cove boat', a.shore.spots.boat.approach], ['cedars', 'great cedar', cw.stand], ['cedars', 'rest', cw.rest.approach],
+      ...(K ? [['grandma', 'supper table', K.table.approach], ['grandma', 'settle', K.settle.approach], ['grandma', 'terrace bench', K.bench.approach], ['grandma', 'spinning wheel', K.wheel], ['grandma', 'stove', K.stove], ['grandma', 'bed', K.bed.side]] : []),
+      ...(a.nature ? [['lake', 'plank table', a.nature.spots.table.approach]] : []),
       ['orchard', 'fruit tree', g(T.pos.x + 1.2, T.pos.z)], ['meadow', 'blossom tree', g(a.blossoms[0].group.position.x + 1.2, a.blossoms[0].group.position.z)],
     ].map(([area, name, v]) => ({ area, name, v: { x: v.x, y: v.y, z: v.z } }));
   };
@@ -140,7 +145,7 @@ const mv = await page.evaluate(async () => {
   const a = window.__app, out = [], ids = [...document.querySelectorAll('#moves [data-move]')].map((b) => b.dataset.move);
   const x = -20, z = 60;
   for (const id of ids) {
-    __tp({ x, y: a.terrain.height(x, z), z }); __step(10);
+    __tp({ x, y: a.terrain.height(x, z), z }); for (let k = 0; k < 90 && (k < 10 || a.player.air); k++) __step(1);      // landed from the move before
     const ok = a.moves.perform(id); __step(2); const kind = a.activities.active?.kind ?? a.rig?.playing ?? null;
     // held poses (sitting, kneeling) last until he walks: a player would press W after a moment
     let i = 0; for (; i < 900 && (a.activities.active || a.rig?.playing); i++) {

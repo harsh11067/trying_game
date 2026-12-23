@@ -4,6 +4,7 @@
 // Gulls wheel over the headland and the cove and stand about on the rocks. All generated (seeded) here.
 import * as THREE from 'three';
 import { mulberry32, fbm, noise2 } from '../core/noise.js';
+import { layerUniforms, GLSL_LAYERS } from './layers.js';
 import { PLAY_CENTER, coastR, cliffAt, COVE, LIGHTHOUSE, WATER_LEVEL } from './layout.js';
 
 const TAU = Math.PI * 2;
@@ -12,7 +13,7 @@ const at = (th, r) => [PLAY_CENTER.x + Math.sin(th) * r, PLAY_CENTER.z - Math.co
 const sstep = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // one lumpy rock: an icosphere pushed about by noise, flattened a little, welded
-function rockGeometry(seed, detail = 2) {
+function rockGeometry(seed, detail = 3) {
   const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -64,8 +65,9 @@ function mergeVerts(g) {
 // rocks shade by their height above the sea: weed and wet black at the waterline, barnacle-pale just above, then
 // dry grey with lichen; tops of the stacks splashed white
 function shoreRockMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, flatShading: true });   // rock breaks in facets
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, flatShading: false });
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, layerUniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRW; varying vec3 vRN;')
       .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         { vec4 wp = vec4(transformed, 1.0);
@@ -79,7 +81,7 @@ function shoreRockMaterial() {
           #endif
             objectNormal)); }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vRW; varying vec3 vRN;
+        varying vec3 vRW; varying vec3 vRN; vec3 sD; ${GLSL_LAYERS}
         float rh(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
         float rn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(rh(i), rh(i + vec3(1,0,0)), f.x), mix(rh(i + vec3(0,1,0)), rh(i + vec3(1,1,0)), f.x), f.y),
@@ -94,8 +96,10 @@ function shoreRockMaterial() {
           c = mix(c, vec3(0.12,0.115,0.1), smoothstep(1.2, 0.4, y));                                                                 // wet
           c = mix(c, vec3(0.16,0.14,0.07), smoothstep(0.7, 0.1, y) * smoothstep(0.3, 0.6, n));                                       // wrack weed
           c = mix(c, vec3(0.86,0.85,0.8), smoothstep(0.55, 0.9, vRN.y) * smoothstep(6.0, 9.0, y) * smoothstep(0.4, 0.7, rn(vRW * 2.0)) * 0.8);  // guano on the stack tops
-          diffuseColor.rgb *= c;
+          vec3 d1, d2, rN = normalize(vRN), k1 = layTri(2, vRW * 0.33, rN, d1), k2 = layTri(2, vRW * 0.09 + 0.2, rN, d2);
+          sD = d1 * 0.9 + d2 * 0.8; diffuseColor.rgb *= c * mix(1.0, dot(k1 * k2, vec3(0.333)), 0.9) * 1.1;
         }`)
+      .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(normalize(vRN) + sD, 0.0)).xyz);')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.35, smoothstep(1.0, 0.3, vRW.y));`);
   };
@@ -281,6 +285,7 @@ export class Shore {
     const cork = new THREE.MeshStandardMaterial({ color: '#c0763c', roughness: 0.8 });
     for (let k = 0; k < 7; k++) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), cork); f.scale.set(1, 0.7, 1); f.position.set(-1.5 + k * 0.5, 1.95, 0.02); rack.add(f); }
     this.group.add(rack);
+    colliders.addBox(rack.position.x, rack.position.z, 1.6, 0.06, rack.rotation.y, 'net', rack.position.y - 1, rack.position.y + 2.1);
     this.net = net;
     // glass floats in the sand and a heap of rope; the mooring post nearer the water
     const glass = new THREE.MeshStandardMaterial({ color: '#4f8f7c', roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.8 });

@@ -40,7 +40,7 @@ export class Factory {
     box((-HX - WT + DOOR.x0) / 2, HZ + WT / 2, (DOOR.x0 + HX + WT) / 2, t, 'wall');
     box((DOOR.x1 + HX + WT) / 2, HZ + WT / 2, (HX + WT - DOOR.x1) / 2, t, 'wall');
     colliders.addCircle(FACTORY.x - 7, FACTORY.z - 7.3, 1.05, 'chimney');
-    const fy0 = this.floorY - 0.5, fy1 = this.floorY + 6;
+    const fy0 = this.floorY - 1.3, fy1 = this.floorY + 6;
     for (const [lx, lz, hx, hz, tag] of [
       [-5.42, -2.5, 2.1, 1.0, 'boiler'], [6.3, -2.5, 1.7, 0.72, 'engine'], [7.6, -1.45, 1.25, 0.25, 'flywheel'], [7.6, -0.7, 0.12, 0.7, 'belt'],
       [-1.14, 0.57, 0.82, 0.68, 'press'], [-2.02, 0.7, 0.12, 0.8, 'belt'], [-6.45, 0.8, 0.85, 0.52, 'cutter'], [2.0, 1.6, 3.07, 0.43, 'conveyor'], [5.0, 0.85, 0.12, 0.8, 'belt'],

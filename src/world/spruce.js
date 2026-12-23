@@ -204,6 +204,9 @@ export function patchCardShader(sh) {
         float mip = max(0.0, 0.5 * log2(max(dot(ddx, ddx), dot(ddy, ddy))));
         diffuseColor.a *= 1.0 + mip * 0.3;
       #endif`)
+    // the normals already point out and up; three turns them round on the back of a card, which left half of every
+    // crown black in full sun
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = normalize(vNormal);')
     .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
         {

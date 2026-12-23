@@ -193,7 +193,14 @@ export class Props {
     barn.rotation.y = BARN.yaw;
     this.solid(barn);
     this.group.add(barn);
-    this.colliders.addBox(BARN.x, BARN.z, BARN.hx, BARN.hz, BARN.yaw, 'barn');
+    // its walls as they really stand (the scan is not square to its own middle): the extent of everything at body height
+    barn.updateMatrixWorld(true);
+    const inv = barn.matrixWorld.clone().invert(), v = new THREE.Vector3(), bx = [1e9, -1e9, 1e9, -1e9], xs = [], zs = [];
+    barn.traverse((o) => { if (!o.isMesh) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); const g = v.y - this.terrain.height(v.x, v.z); if (g < 0.3 || g > 2.1) continue; v.applyMatrix4(inv); xs.push(v.x); zs.push(v.z); } });
+    xs.sort((a, b) => a - b); zs.sort((a, b) => a - b); const q = (a, k) => a[Math.floor((a.length - 1) * k)];
+    [bx[0], bx[1], bx[2], bx[3]] = xs.length ? [q(xs, 0.002), q(xs, 0.998), q(zs, 0.002), q(zs, 0.998)] : [-BARN.hx, BARN.hx, -BARN.hz, BARN.hz];
+    v.set((bx[0] + bx[1]) / 2, 0, (bx[2] + bx[3]) / 2).applyMatrix4(barn.matrixWorld);
+    this.colliders.addBox(v.x, v.z, (bx[1] - bx[0]) / 2, (bx[3] - bx[2]) / 2, BARN.yaw, 'barn');
     this.barn = barn;
   }
 
@@ -251,8 +258,8 @@ export class Props {
       m.castShadow = true; m.receiveShadow = true;
       this.group.add(m);
       const col = ROCK_COLLIDER[name];
-      if (col.length === 2) this.colliders.addBox(x, z, col[0] * s, col[1] * s, yaw, 'rock');
-      else this.colliders.addCircle(x, z, col[0] * s, 'rock');
+      if (col.length === 2) this.colliders.addBox(x, z, col[0] * s, col[1] * s, yaw, 'rock', m.position.y - 2, m.position.y + bb.max.y * s * 0.94);
+      else this.colliders.addCircle(x, z, col[0] * s, 'rock', m.position.y - 2, m.position.y + bb.max.y * s * 0.94);
     }
   }
 

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { ridged, fbm, smoothstep } from '../core/noise.js';
 import { PLAY_CENTER } from './layout.js';
 import { GLSL_NOISE } from '../core/noise.js';
+import { layerUniforms, GLSL_LAYERS } from './layers.js';
 
 export function mountainHeight(x, z) {
   const dx = x - PLAY_CENTER.x, dz = z - PLAY_CENTER.z;
@@ -45,7 +46,7 @@ export class Mountains {
     const idx = [];
     for (let i = 0; i < NT; i++) for (let j = 0; j < NR; j++) {
       const a = i * (NR + 1) + j, b = (i + 1) * (NR + 1) + j;
-      idx.push(a, a + 1, b, b, a + 1, b + 1);
+      idx.push(a, b, a + 1, b, b + 1, a + 1);      // facing up and in, towards the valley
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -60,12 +61,12 @@ export class Mountains {
     this.uniforms = { uSnow: { value: 0 }, uGlow: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3() }, uHaze: { value: new THREE.Color() }, uHazeAmt: { value: 0.35 } };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, flatShading: false });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.uniforms);
+      Object.assign(sh.uniforms, this.uniforms, layerUniforms);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vMP; varying vec3 vMN;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvMP = (modelMatrix*vec4(transformed,1.0)).xyz; vMN = normalize(mat3(modelMatrix)*objectNormal);');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vMP; varying vec3 vMN; uniform float uSnow; uniform vec3 uGlow; uniform vec3 uSunDir; uniform vec3 uHaze; uniform float uHazeAmt;\n${GLSL_NOISE}`)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vMP; varying vec3 vMN; uniform float uSnow; uniform vec3 uGlow; uniform vec3 uSunDir; uniform vec3 uHaze; uniform float uHazeAmt;\n${GLSL_NOISE}${GLSL_LAYERS} vec3 mD;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           float n = fbm2(vMP.xz * 0.004);
           float n2 = snoise(vMP.xz * 0.012);
@@ -82,30 +83,23 @@ export class Mountains {
           rock = mix(rock, rock * vec3(0.8, 0.82, 0.9), streak * 0.5);
           float strata = sin(vMP.y * 0.09 + n * 6.0 + snoise(vMP.xz * 0.008) * 2.0) * 0.5 + 0.5;
           rock *= 0.85 + 0.25 * strata;
-          vec3 snowC = vec3(0.92,0.94,0.98);
+          // faces, ledges and gullies out of the same stone, at the size of crags and of whole buttresses
+          vec3 m1, m2, wn = normalize(vMN); vec3 k1 = layTri(2, vMP * 0.0062, wn, m1), k2 = layTri(2, vMP * 0.0019 + 0.4, wn, m2);
+          float crag = dot(k1 * k2, vec3(0.333)); rock *= mix(1.0, crag, 0.85); mD = m1 * 1.1 + m2 * 1.2;
+          vec3 snowC = vec3(0.8,0.83,0.88);
           float treeLine = 240.0 + 90.0 * n;
           vec3 c = mix(forest, rock, smoothstep(treeLine - 50.0, treeLine + 40.0, vMP.y + slope * 140.0));
           float snowLine = mix(330.0, 110.0, uSnow) + 90.0 * n;
           float hgt = vMP.y + n2 * 40.0 + (streak - 0.5) * 180.0;
           // snow sticks to everything but the sheerest faces, and pools in couloirs below the line
-          float steep = slope - (streak - 0.5) * 0.5;
-          float snow = smoothstep(snowLine, snowLine + 60.0, hgt) * smoothstep(0.86, 0.62, steep);
-          snow = max(snow, smoothstep(snowLine + 80.0, snowLine + 200.0, vMP.y) * smoothstep(0.95, 0.72, slope) * smoothstep(0.3, 0.6, streak));
+          float steep = slope - (streak - 0.5) * 0.5 - (crag - 1.0) * 0.35 - mD.y * 0.3;
+          float snow = smoothstep(snowLine, snowLine + 60.0, hgt) * smoothstep(0.84 + 0.14 * uSnow, 0.56 + 0.16 * uSnow, steep);
+          snow = max(snow, smoothstep(snowLine + 80.0, snowLine + 200.0, vMP.y) * smoothstep(1.0, 0.78, slope - mD.y * 0.35) * smoothstep(0.22, 0.6, streak));
           snow = max(snow, smoothstep(snowLine - 160.0, snowLine - 30.0, hgt) * smoothstep(0.6, 0.85, streak) * smoothstep(0.85, 0.6, slope) * 0.9);
           c = mix(c, snowC, clamp(snow, 0.0, 1.0));
           diffuseColor.rgb = c;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          {
-            // procedural bump: rocky striations and buttresses that read from far away
-            float bh = snoise(vMP.xz * 0.0045) * 22.0 + snoise(vMP.xz * 0.01 + 3.1) * 9.0 + streak * 14.0;
-            vec3 vp = -vViewPosition;
-            vec3 dpdx = dFdx(vp), dpdy = dFdy(vp);
-            float dhdx = dFdx(bh), dhdy = dFdy(bh);
-            vec3 r1 = cross(dpdy, normal), r2 = cross(normal, dpdx);
-            float det = dot(dpdx, r1);
-            vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
-            normal = normalize(abs(det) * normal - grad * 0.7);
-          }`)
+          normal = normalize((viewMatrix * vec4(normalize(vMN) + mD * (1.0 - 0.45 * clamp(snow, 0.0, 1.0)), 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           // alpenglow: high sunlit faces blush pink at golden hour
           float face = max(dot(normalize(vMN), normalize(uSunDir)), 0.0);

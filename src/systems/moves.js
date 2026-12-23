@@ -29,7 +29,7 @@ export class Moves {
     this.el = document.getElementById('moves');
     this.list = document.getElementById('moves-list');
     this.btn = document.getElementById('btn-moves');
-    this.jumpT = -1; this.idleT = 0;
+    this.idleT = 0;
     if (this.list) {
       this.list.innerHTML = MOVES.map((m) => `<li><button type="button" class="move" data-move="${m.id}"><kbd>${m.hint || m.key}</kbd><span>${m.label}</span></button></li>`).join('');
       this.list.addEventListener('click', (e) => {
@@ -76,14 +76,6 @@ export class Moves {
     // number keys: straight to the move, list open or not
     for (const m of MOVES) if (input.hit(m.key)) { if (this.open) this.hide(); this.perform(m.id); }
     if (input.hit(' ')) this.perform('jump');
-    // a jump on the move: cut the clip once he has landed, so the stride picks up again
-    if (this.jumpT >= 0 && rig) {
-      this.jumpT += dt;
-      if (rig.playing === 'jump') {
-        if (!this.landed && rig.time > 1.62) { this.landed = true; player.onStep?.(player.groundType, 3, player.pos); }
-        if (this.jumpMoving && rig.time > 1.95) { rig.stop(0.25); this.jumpT = -1; }
-      } else this.jumpT = -1;
-    }
     // stood still a long while: a stretch
     const busy = activities.active || player.locked || player.swimming || player.w.speed > 0.05 || rig?.playing;
     const touched = input.mdx || input.mdy || input.keys.size;
@@ -95,11 +87,12 @@ export class Moves {
   perform(id, o = {}) {
     const m = MOVES.find((x) => x.id === id); if (!m) return false;
     const { player, activities } = this.app, rig = this.rig;
+    if (id === 'jump' && !activities.active) return this.jump();
     if (!rig || !rig.has(m.clip)) { if (!o.quiet) this.toast('That move needs the cowboy’s motions loaded.'); return false; }
     if (activities.active) { if (!o.quiet && id !== 'jump') this.toast(activities.isLying ? 'Get up first.' : 'Finish what you’re doing first.'); return false; }
     if (player.swimming) { if (!o.quiet && id !== 'jump') this.toast('Not while swimming.'); return false; }
     if (id === 'jump') return this.jump();
-    if (rig.lockedByMotion) return false;
+    if (rig.lockedByMotion || player.air) return false;
     if (m.ground && (player.surface || player.inWater || player.pos.y < WATER_LEVEL + 0.1)) { if (!o.quiet) this.toast(id === 'sit' ? 'Find a patch of grass to sit on.' : 'Better on solid ground.'); return false; }
     if (id === 'sit') return this.sitGrass();
     if (id === 'kneel') return this.kneel();
@@ -122,18 +115,8 @@ export class Moves {
   _wantsOut(input) { return ['w', 'a', 's', 'd', 'arrowup', 'arrowdown'].some((k) => input.down(k)) || input.hit('escape') || input.hit('e'); }
 
   jump() {
-    const { player } = this.app, rig = this.rig;
-    if (rig.lockedByMotion || player.locked || player.vy) return false;
-    const moving = player.w.speed > 0.5;
-    this.jumpMoving = moving; this.jumpT = 0; this.landed = false;
-    if (moving) {
-      // on the move: skip most of the wind-up, carry the stride through the air
-      rig.play('jump', { from: 0.5, speed: 1.35, fade: 0.12 });
-    } else {
-      this._begin('move-jump', 'jumping', () => {});
-      rig.play('jump', { from: 0.12, speed: 1.3, fade: 0.15, onEnd: () => { rig.stop(0.3); this._end(); } });
-    }
-    return true;
+    if (this.rig?.lockedByMotion) return false;
+    return this.app.player.jump();
   }
 
   // one-shots; the falls end on the ground and he gets back up (crouch to standing)

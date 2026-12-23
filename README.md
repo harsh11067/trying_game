@@ -21,13 +21,16 @@ Your progress is saved in the browser: the time, day, season, journal and where 
 |---|---|
 | Wander | WASD to walk, Shift to run, **Space** to jump, drag the mouse to look, wheel to zoom |
 | Moves | Number keys **1–9, 0, -, =** do a move straight away (**1** jumps). **G** (or the Moves button) lists them all: sit in the grass, kneel, stretch, strut, stick tricks, trip, flop and play dead. Walk to stop. These are your Mixamo clips |
-| Swim | Walk to the end of the dock and **E** dives in, or wade out past your depth. WASD to swim, Shift to go faster; head for the shore to climb out (not through the winter ice) |
+| Swim | Walk to the end of the dock and **E** dives in, or wade out past your depth. WASD to swim, Shift to go faster; head for the shore to climb out |
 | The lantern works | A Meiji-style brick mill with a sawtooth tiled roof, up the gravel lane off the meadow lane east of the village. Pull the lever by the engine (**E**) and the boiler fire roars, the flywheel turns the line shaft, the press gears mesh and paper lanterns ride the conveyor; the chimney smokes. **E** at a workbench to sit and make a paper lantern (it goes in your journal). The wall clock keeps the valley's time |
 | Hike the ridge | The trail leaves the east lake path and climbs the hill north of the lake in switchbacks, with marker posts, stepping stones, signposts and stone lanterns. **E** at the trailhead and he walks it himself (any move key takes over). On top: a pavilion on a stone terrace (sit and take in the view; time drifts), a brass scope that looks across to the treehouse, a cairn, a campfire to light and sit by, and at night **E** to lie back and watch the stars. **E** at the top to hike back down |
 | Pet the animals | Walk up to the horse or a cow that is standing still and press **E** |
 | Lie in the grass | The Lie down button. He lies back, stretches his arms over his head after a while, and dozes off if you leave him; he stretches when he gets up |
 | Sit on a branch and watch birds | Climb the treehouse stairs and walk out by the big limb, or go to the old tree leaning over the lake shore. Robins come to land beside you |
 | Fish | Walk to the end of the dock, or stand on any bank facing deep water. **E** casts. Wait for the bobber to dip, **E** hooks the fish, then **hold E** to reel. Ease off when the line strains |
+| Grandma’s house | On the north shore of the lake, with a round tower and a smoking chimney; the footpath leaves the ridge trail. Walk in: a tiled stove, a laid table, a settle, a spinning wheel that turns, a bedroom with a bed to sleep in, and a terrace over the water. **E** at each |
+| Row a boat | One lies in the shed below grandma’s house, one by the dock. **E** gets in, **W/S** row, **A/D** turn, **Shift** pulls harder, **E** steps ashore, on to the dock, or over the side |
+| Sit by the lake | A plank table and a ring of fire stones on the bank by the dock. Koi keep near the dock; shoals gather under a float and scatter from a swimmer |
 | Shake trees, gather peaches | **E** next to a peach tree. Blossoms burst out, peaches drop and roll, and you pick them up with **E**. Blossom trees can be shaken too, just for the petals |
 | Rest | The porch bench on the treehouse deck. Time drifts by while you sit |
 | The treehouse room | Walk in through the door (it swings open as you come near). Inside: a patchwork-quilt bed, a round table with an oil lamp and a mug of tea, a chair, an armchair with a wool throw, a bookshelf, a chest, a rug, your hat on the peg rail, a guitar, fairy lights, a wood stove with a flickering fire (its chimney smokes outside), a log basket, curtains, a shelf of jars, a sheepskin and drying herbs. **I** or the Home button takes you straight in. The camera frames the room from inside. **E** by the chair or the armchair to sit |
@@ -36,10 +39,20 @@ Your progress is saved in the browser: the time, day, season, journal and where 
 | Music & sound | **P** opens the Music & sound panel (also the ♪ Music button, bottom right): volume, music and nature levels, music speed (0.5–2×), how fast the day passes (0.5–4×), and a box for your own Spotify or YouTube Music link |
 | Other | **M** sound on/off, **B** about & credits, **H** hide help, **Esc** closes a panel. Add `?fps` to the address for a frame-rate meter |
 
-Rain comes on its own on some days. In winter the lake freezes, and **R** brings snow instead of rain.
+Rain comes on its own on some days. In winter the lake freezes from bank to bank (walk out on it, but it takes a while to stop), the boats are locked in, and **R** brings snow instead of rain.
 
 ## How it's made
 
+- `src/sim/`: the water, and what lives in it.
+  - `ocean.js`: a spectral ocean (JONSWAP, three tiles, 128² FFTs) solved each frame by **WGSL compute shaders on
+    WebGPU**, with a JavaScript version for browsers without it. Swimmer, boats and ships ride the same waves.
+  - `shoal.js`: 420 fish, each looking at every other, also a WGSL compute shader (160 in JavaScript).
+  - `ripples.js`: a wave equation around the wanderer: steps, strokes, oars and hulls push on it.
+  - The picture itself is still drawn by WebGL 2: the world's materials are GLSL patches, which three's WebGPU renderer
+    cannot run. WebGPU does the simulation, and its results are read back into textures and buffers.
+- Scanned surfaces and models from Poly Haven: `layers.js` (sand, trail, rock and forest floor for the ground, the
+  boulders and the mountains), `nature.js` (rocks, stumps, trunks, plants), `khata.js` (grandma's house).
+- `impostor.js`: every tree past the near ones is one lit picture of the detailed tree, two triangles each.
 - `src/world/`: the land.
   - Heightfield terrain with baked path, forest and shore masks.
   - A procedural sky dome with clouds, stars and moon.
@@ -88,7 +101,9 @@ Rain comes on its own on some days. In winter the lake freezes, and **R** brings
 URL flags for quick checks: `?play` skips the title, `?hour=18.5`, `?season=0..3`, `?rain`,
 `?at=x,z,yaw` places the wanderer, `?room=x,z,deg` puts him inside the treehouse room,
 `?act=bench|branch|shore|fish|bed|chair|armchair` starts an activity, and `?clean` hides the UI.
-`work/room_check.mjs` renders the room scenes in one headless session.
+`?ocean=js` runs the water and fish without WebGPU. `work/walls_check.mjs` runs at every wall and object to see that
+nothing can be walked through, `work/ocean_check.mjs` compares the WGSL solvers with the JavaScript ones, and
+`work/check_all.mjs` plays through the whole game. `work/room_check.mjs` renders the room scenes in one headless session.
 
 `work/shot.mjs` takes headless screenshots. `test/viewer.html` and `test/wanderer.html` show the models on their own.
 

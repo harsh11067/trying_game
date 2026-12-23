@@ -128,7 +128,7 @@ export class Activities {
       const onDock = player.surface === 'dock' && Math.hypot(village.dockEnd.x - p.x, village.dockEnd.z - p.z) < 4.5;
       const fx = p.x + Math.sin(player.yaw) * 5, fz = p.z + Math.cos(player.yaw) * 5;
       const bank = !player.surface && this.app.terrain.height(fx, fz) < WATER_LEVEL - 0.6 && p.y < 2.5;
-      if (onDock || bank) out.push({ text: 'Fish', d: 0.4, go: () => this.fish(onDock) });
+      if ((onDock || bank) && !(this.app.lake.u.uFreeze.value > 0.6)) out.push({ text: 'Fish', d: 0.4, go: () => this.fish(onDock) });
       // the end of the dock: dive in and swim (not onto the winter ice)
       const atEnd = player.surface === 'dock' && Math.hypot(village.dockEnd.x - p.x, village.dockEnd.z - p.z) < 2.2;
       if (atEnd && player.canSwim && !this.app.lake?.iceAt?.(village.dockEnd.x, village.dockEnd.z - 4)) out.push({ text: 'Dive in', d: 0.35, go: () => this.dive() });
@@ -192,6 +192,20 @@ export class Activities {
       if (near(L.scope.stand, 0.9, 1)) out.push({ text: 'Look through the telescope', d: 0.05, go: () => this.lookout({ ...L.scope, label: 'at the telescope', toast: 'Through the window glass: the sea, and far out a smudge of smoke on the horizon. There’s a bigger glass up on the gallery.' }) });
       if (near(L.bench.approach, 1.0, 1)) out.push({ text: 'Sit on the bench', d: 0.1, go: () => this.sit({ ...L.bench, from: L.bench.approach, mode: 'sit', relax: true, label: 'looking out over the island', toast: 'The whole island below you: the woods, the lake, the smoke from the cabins.' }) });
       if (near(L.bell, 1.3, 1.2)) out.push({ text: 'Ring the fog bell', d: 0.15, go: () => { this.app.audio?.bellToll?.(); this.toast('The bell’s note rolls out over the water and comes back off the cliffs.', 3.5); } });
+    }
+    { const b = this.app.boats?.near(p); if (b && !player.air) out.push({ text: 'Take the boat out', d: 0.02, go: () => this.app.boats.board(b) }); }
+    const nt = this.app.nature?.spots.table;
+    if (nt && near(nt.approach, 1.1, 1.2)) out.push({ text: 'Sit at the lake table', d: 0.1, go: () => this.sit({ ...nt, from: nt.approach, mode: 'sit', relax: false, label: 'at the table by the lake', toast: 'Grey boards warm from the sun, the water a few steps off. Someone has rowed here for lunch before.' }) });
+    // grandma's house on the north shore
+    const kh = this.app.khata, K = kh?.model ? kh.spots : null;
+    if (K) {
+      if (near(K.table.approach, 0.8, 1)) out.push({ text: 'Sit down to supper', d: 0.1, go: () => this.sit({ ...K.table, from: K.table.approach, mode: 'sit', label: 'at grandma’s table',
+        toast: 'Bread, apples, a jug of something cold from the cellar. The embroidered cloth is older than you are.' }) });
+      if (near(K.settle.approach, 0.9, 1)) out.push({ text: 'Rest on the settle', d: 0.12, go: () => this.sit({ ...K.settle, from: K.settle.approach, mode: 'sit', relax: true, label: 'warm by the clay stove', toast: 'The clay stove gives back the day’s heat. Embers tick. The wheel by the window waits for its wool.' }) });
+      if (near(K.bench.approach, 1.0, 1)) out.push({ text: 'Sit on the terrace', d: 0.12, go: () => this.sit({ ...K.bench, from: K.bench.approach, mode: 'sit', relax: false, label: 'on grandma’s terrace', toast: 'The table is laid outside. Thatch rustles overhead, the willow trails its hair in the lake.' }) });
+      if (near(K.wheel, 0.9, 1)) out.push({ text: 'Turn the spinning wheel', d: 0.2, go: () => { kh.spin(); this.toast('The wheel hums round and the treadle knocks, the way it did when she sat here all winter.', 4); } });
+      if (near(K.stove, 0.95, 1)) out.push({ text: 'Feed the stove', d: 0.2, go: () => { kh.stoke(); this.toast('A split of birch goes in. The bark curls, catches, and the whitewash turns gold.', 4); } });
+      if (near(K.bed.side, 0.95, 1)) out.push({ text: env.hour > 19.5 || env.hour < 5 ? 'Go to bed' : 'Nap until morning', d: 0.1, go: () => this.sleep({ bedRoot: K.bed.root, bedSide: K.bed.side, bedShot: K.bed.shot, bedYaw: K.bed.yaw }) });
     }
     // the cove: the old boat drawn up on the sand
     const cb = this.app.shore?.spots?.boat;
@@ -725,9 +739,9 @@ export class Activities {
 
   // into the treehouse bed: he climbs in, lies back, dozes off; the night passes in a fade and he wakes in
   // the morning light from the round window, stretches, and gets up beside the bed
-  sleep() {
+  sleep(at) {
     const { player, env, treehouse, cam } = this.app;
-    const S = treehouse.spots, w = player.w;
+    const S = at || treehouse.spots, w = player.w;
     const rig = this.app.rig?.hasClips && this.app.rig.has('lieIdle') ? this.app.rig : null;
     player.locked = true; w.speed = 0;
     const start = player.pos.clone(), bed = S.bedRoot.clone(), side = S.bedSide.clone();
@@ -763,7 +777,7 @@ export class Activities {
           }
           if (t > 3.6) {
             phase = 'wake'; t = 0; this.ui.fade.classList.remove('on');
-            const lines = ['Morning light spills through the round window.', 'You wake to birdsong.', 'A new day in the valley.'];
+            const lines = [at ? 'Morning light comes in over the embroidered cloths.' : 'Morning light spills through the round window.', 'You wake to birdsong.', 'A new day in the valley.'];
             this.toast(`${env.seasonName}, day ${env.day + 1}. ${lines[env.day % lines.length]}`, 5);
           }
         } else if (phase === 'wake') {

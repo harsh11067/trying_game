@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { COMMON, SHADOW_VERT, SHADOW_FRAG, FOLIAGE_LIGHT } from './grass.js';
 import { mulberry32, smoothstep } from '../core/noise.js';
-import { LAKE, DOCK, WATER_LEVEL } from './layout.js';
+import { LAKE, DOCK, WATER_LEVEL, khataLocal, khataChannelDist } from './layout.js';
 import { GrassCards, shoreClumps } from './grasscards.js';
 
 const FOG_FRAG = /* glsl */`
@@ -364,6 +364,7 @@ export class Flora {
       const h = terrain.height(x, z);
       if (h > WATER_LEVEL + 0.12 || h < WATER_LEVEL - 0.5) continue;
       if (Math.abs(x - DOCK.x) < 6 && z > DOCK.z - DOCK.len - 6 && z < DOCK.z + 6) continue;   // keep the dock clear
+      { const [lx, lz] = khataLocal(x, z); if (khataChannelDist(lx, lz) < 2.4) continue; }                      // and the way out of the boat shed
       // clumps: density follows slow noise around the shore
       const dens = 0.5 + 0.5 * Math.sin(th * 7.0 + 1.3) * Math.sin(th * 3.1 + 0.4);
       if (rnd() > dens * 0.9 + 0.1) continue;
