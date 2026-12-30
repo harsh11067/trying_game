@@ -20,6 +20,8 @@ const ROUTES = [
   { kind: 'Schooner', name: 'a topsail schooner', cx: L.x - 130, cz: L.z + 4700, R: 4050, dir: 1, phase: 0.36, heel: 6 },
   { kind: 'Schooner', name: 'a second schooner, hull down', cx: L.x + 90, cz: L.z + 6000, R: 4400, dir: -1, phase: 0.78, heel: 5, scale: 0.9 },
 ];
+const VOC = { kind: 'Voc', name: 'an old East Indiaman, a long way from her century', cx: L.x + 60, cz: L.z + 4800, R: 3900, dir: 1, phase: 0.485, heel: 4, scale: 1.55 };
+ROUTES.push(VOC);
 const SPAN = 75 * D2R;                      // the arc runs ±75° from its near point
 // the lugger's grounds: an ellipse half a kilometre off the headland
 const GROUND = { x: L.x - 190, z: L.z + 520, a: 230, b: 120, turn: -0.35, speed: 1.6 };
@@ -27,6 +29,7 @@ const GROUND = { x: L.x - 190, z: L.z + 520, a: 230, b: 120, turn: -0.35, speed:
 const LIGHTS = {
   Steamer: [['mast', 12.0, 18.0, 0], ['port', 4.3, 7.7, -3.8], ['stbd', 4.3, 7.7, 3.8], ['stern', -18.6, 4.2, 0]],
   Schooner: [['port', 4.2, 2.9, -3.15], ['stbd', 4.2, 2.9, 3.15], ['stern', -13.0, 2.8, 0]],
+  Voc: [['stern', -11.0, 6.2, 0], ['port', 4.0, 3.0, -2.8], ['stbd', 4.0, 3.0, 2.8]],
   Lugger: [['round', 3.9, 7.0, 0]],
 };
 const COL = { mast: '#fff4dc', stern: '#fff4dc', round: '#fff1d0', port: '#ff4a3a', stbd: '#5dff8a' };
@@ -52,8 +55,9 @@ export class Ships {
   }
 
   async load(loader) {
-    const gltf = await loader.loadAsync(import.meta.env.BASE_URL + 'models/ships.glb');
+    const [gltf, voc] = await Promise.all([loader.loadAsync(import.meta.env.BASE_URL + 'models/ships.glb'), loader.loadAsync(import.meta.env.BASE_URL + 'models/voc.glb').catch(() => null)]);
     const src = {}, mats = new Map();
+    if (voc) { src.Voc = voc.scene; voc.scene.traverse((o) => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = false; for (const m of [].concat(o.material)) { m.metalness = Math.min(m.metalness, 0.2); m.roughness = Math.max(m.roughness, 0.6); m.side = THREE.DoubleSide; } }); }
     gltf.scene.traverse((o) => {
       if (/^YS_/.test(o.name || '') && !src[o.name.slice(3)]) src[o.name.slice(3)] = o;
       if (!o.isMesh) return;
@@ -85,7 +89,7 @@ export class Ships {
     };
     for (const r of ROUTES) {
       const m = make(r.kind, r.scale); if (!m) continue;
-      this.list.push({ ...m, ...r, len: r.R * 2 * SPAN, pitch: 0, roll: 0, heave: 0, pos: new THREE.Vector3(), head: 0, lenM: r.kind === 'Steamer' ? 38 : 24 });
+      this.list.push({ ...m, ...r, len: r.R * 2 * SPAN, pitch: 0, roll: 0, heave: 0, pos: new THREE.Vector3(), head: 0, lenM: r.kind === 'Steamer' ? 38 : r.kind === 'Voc' ? 37 : 24 });
     }
     const lug = make('Lugger');
     if (lug) this.list.push({ ...lug, kind: 'Lugger', name: 'a fishing lugger', ground: true, heel: 4, pitch: 0, roll: 0, heave: 0, pos: new THREE.Vector3(), head: 0, lenM: 12, phase: 0.2 });
@@ -131,7 +135,7 @@ export class Ships {
       s.pitch += (Math.atan2(yb - ys, 2 * half) * 0.8 - s.pitch) * kk;
       s.roll += (Math.atan2(yp - yst, 2 * beam) * 0.9 - s.roll) * kk;
       const heel = (s.heel || 0) * D2R * (0.6 + 0.6 * wind);
-      s.root.position.set(x, s.heave - (s.kind === 'Steamer' ? 0.15 : 0.08), z);
+      s.root.position.set(x, s.heave - (s.kind === 'Steamer' ? 0.15 : s.kind === 'Voc' ? 2.7 : 0.08), z);      // the Indiaman is laden, and her hull was drawn from the keel up
       // model bow +x → world heading: yaw so that +x points along (fx, fz)
       s.root.rotation.set(s.roll + heel, Math.atan2(-fz, fx), s.pitch);
       // the steamer's funnel top (Unreal: 1.1 m aft of midships, 10.9 m up, raked)

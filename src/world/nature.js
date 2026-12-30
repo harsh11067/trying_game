@@ -62,13 +62,17 @@ export class Nature {
     const lies = ({ g: { boundingBox: b } }) => { const x = b.max.x - b.min.x, z = b.max.z - b.min.z; return b.max.y < 0.46 * Math.max(x, z) && Math.min(x, z) > 0.6 * Math.max(x, z); };   // not the slabs meant for walls
     const rk = [...shapes('rock_moss_set_01'), ...shapes('rock_moss_set_02')].filter(lies);
     if (rk.length && forest.rocks) {
-      const items = forest.rocks.map((r, i) => {
+      for (const m of app.trail?.plainBoulders || []) m.visible = false;
+      const items = [...forest.rocks, ...(app.trail?.boulders || [])].map((r, i) => {
         const k = i % rk.length, b = rk[k].g.boundingBox, w = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2, h = b.max.y;
         // same place, turn and size: its top where the collider's is, its foot in the ground
         const s = r.s * 1.12 / w; q.copy(r.q);
         return { x: r.x, z: r.z, k, rock: r, m: new THREE.Matrix4().compose(new THREE.Vector3(r.x, r.y - r.s * 0.14, r.z), q, new THREE.Vector3(s * (r.w || 1), Math.min(s * 1.1, r.s * 0.72 / h), s)) };
       });
-      this.rocks = new Pool(scene, rk, items, 85, 40, true);
+      // the ridge trail's treads: flat stones bedded in the slope, tops just proud of the ground
+      (app.trail?.steps || []).forEach((r, i) => { const k = (i * 7) % rk.length, b = rk[k].g.boundingBox, w = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2, s = r.s / w, hy = 0.26 / b.max.y; q.setFromAxisAngle(up, r.yaw); q2.setFromUnitVectors(up, slope(r.x, r.z)); q2.slerp(new THREE.Quaternion(), 0.35).multiply(q);
+        items.push({ x: r.x, z: r.z, k, rock: r, m: new THREE.Matrix4().compose(new THREE.Vector3(r.x, r.y - 0.2, r.z), q2, new THREE.Vector3(s * 1.15, hy, s * 0.8)) }); });
+      this.rocks = new Pool(scene, rk, items, 110, 60, true);
     }
     // ---- stumps and fallen trunks among the trees, most of them in sight of a path
     const stumps = [], trunks = [], ps = PATH_SAMPLES.flat(), box = (id) => (by[id]?.length ? plain(by[id][0]).boundingBox : null);

@@ -11,6 +11,8 @@ export const LAKE = { x: 10, z: -165, rx: 135, rz: 58 };
 export const TREEHOUSE = { x: -46, z: 78 };
 export const START = { x: -30, z: 104, yaw: Math.PI }; // facing north
 export const BRANCH_TREE = { x: -58, z: -92 };          // shoreline tree with a sitting branch
+// an islet in the lake, west of the dock, with an arched bridge out to it (bridge.js); a cherry, a log seat, a stone lantern
+export const ISLE = { x: -52, z: -134, r: 4.4, top: 0.88, bridge: { x: -52, z0: -116.2, z1: -130.3, rise: 1.3, w: 1.9 } };
 export const DOCK = { x: 18, z: -103, len: 22, width: 2.6 };
 
 export const CABINS = [
@@ -32,7 +34,10 @@ export const ORCHARD = [
 ].map((o) => ({ ...o, kind: 'peach' })).concat(
   GROVE_KINDS.map((kind, i) => { const r = Math.floor(i / 4), c = i % 4; return { x: 97 + c * 9 + (r % 2) * 4, z: 51 + r * 10, kind }; }),
   [{ x: -60, z: 30, kind: 'persimmon' }, { x: 30, z: 140, kind: 'apple' }, { x: 118, z: 100, kind: 'yuzu' }, { x: -120, z: 80, kind: 'plum' }],
+  // the old meadow road: peach trees on both sides, their branches meeting over it (the story opens under them)
+  [[-97.7, 1.5], [-95.7, -7.7], [-87, -4.4], [-85.1, -13.5], [-76.3, -9.9], [-74.2, -18.8], [-65.7, -14.4]].map(([x, z]) => ({ x, z, kind: 'peach' })),
 );
+export const OLD_ROAD = { x0: -106, x1: -58 };           // that stretch of the lane is half grown over
 export const GROVE = { x: 112, z: 61 };
 
 // The lantern works: a small brick mill with a sawtooth kawara roof (src/world/factory.js), on the meadow where the
@@ -50,6 +55,7 @@ export function factoryYardDist(x, z) {
 export const BLOSSOM_TREES = [
   { x: -8, z: 130, s: 1.15 }, { x: 62, z: 56, s: 0.9 }, { x: -134, z: 22, s: 1.0 },
   { x: 118, z: -18, s: 0.85 }, { x: -30, z: -40, s: 0.75 }, { x: 160, z: 70, s: 1.0 },
+  { x: ISLE.x - 1.9, z: ISLE.z - 1.3, s: 0.62 },
 ];
 
 // Paths as polylines; smoothed with Catmull-Rom when rasterised.
@@ -75,6 +81,8 @@ export const PATHS = [
   [[108, -251], [98, -243], [89, -233], [86, -222], [88.5, -213], [95.5, -209.4]],
   // south from the treehouse through the woods, slanting down the dune bank to the cove's beach
   [[-46, 66], [-36, 104], [-28, 150], [-19, 188], [-11, 224], [-6, 248], [-16, 262], [-4, 276], [2, 296]],
+  // from the dock along the shore to the arched bridge
+  [[16, -92], [1, -96.5], [-16, -100], [-34, -104.5], [-46, -109.5], [-52, -115.5]],
 ];
 
 // The lighthouse path: from the end of the west forest trail it climbs the mount in two long legs, out along the
@@ -314,6 +322,7 @@ function heightBase(x, z) {
     h = floor + Math.log1p(Math.exp((h - floor) * k)) / k;
   }
   // the island's edge and the sea floor
+  const id = Math.hypot(x - ISLE.x, z - ISLE.z); if (id < 11) h = Math.max(h, h + (ISLE.top - h) * smoothstep(8.6, 2.7, id + 0.7 * Math.sin(Math.atan2(z - ISLE.z, x - ISLE.x) * 3 + 1)));
   h = coastShape(x, z, h);
   h = khataGround(x, z, h);
   // the lantern works' yard: level, blended back into the slope over 9 m

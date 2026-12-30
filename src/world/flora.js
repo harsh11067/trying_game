@@ -20,7 +20,7 @@ const FOG_FRAG = /* glsl */`
 const FRAG_HEAD = /* glsl */`
   #include <common>
   #include <packing>
-  #include <lights_pars_begin>
+
   ${SHADOW_FRAG}
   ${FOLIAGE_LIGHT}
   uniform vec3 uSunDir, uSunCol, uAmb, fogColor; uniform float fogDensity; uniform float uSnow;
@@ -229,9 +229,9 @@ export class Flora {
           keep *= smoothstep(uTile * 0.5, uTile * 0.5 - 6.0, d);
           // clumps: plumes grow in tussocks, not evenly
           keep *= smoothstep(0.0, 0.35, snoise(base * 0.21 + 3.0) * 0.5 + 0.2 + aOff.w * 0.4);
-          float H = (0.95 + 0.7 * aOff.w) * keep * (1.0 - uSnow * 0.35);
+          float H = (0.95 + 0.7 * aOff.w) * keep * (1.0 - uSnow * 0.35) * mix(1.0, step(fract(aOff.z * 2.77 + aOff.w * 5.1), 0.16), smoothstep(0.3, 0.8, uSnow));
           if (H < 0.05) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
-          vec3 p = position * H;
+          vec3 p = position * H; p.xz *= 1.0 - 0.5 * uSnow;      // dry stems, wasted by the frost
           // plumes only exist from late summer; in spring they're just tall leaves (no heads)
           if (aPart > 0.5) p = mix(vec3(0.0, p.y, 0.0), p, uPlumeShow);
           float a = aOff.z;

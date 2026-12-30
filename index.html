@@ -28,7 +28,16 @@
       <p class="sub">a valley at dusk</p>
       <button id="enter">Step into the meadow</button>
       <p class="hint">Headphones recommended</p>
+      <button type="button" class="linkish" id="replay" hidden>Watch the opening again</button>
     </div>
+  </div>
+
+  <!-- the films: letterbox, the words, and a way out -->
+  <div id="film" class="hidden" aria-hidden="true" tabindex="-1" role="region" aria-label="Story">
+    <div class="bar-top"></div>
+    <div class="bar-bottom"></div>
+    <p class="film-words" role="status" aria-live="polite"></p>
+    <button type="button" id="film-skip">Skip <kbd>Esc</kbd></button>
   </div>
 
   <div id="hud" class="hidden">
@@ -73,8 +82,11 @@
       <h2 id="about-title">Yūgure <span class="jp-inline" lang="ja">夕暮れ</span></h2>
       <p class="lede">A small valley to live in for a while. A blossom treehouse on a knoll, a mirror lake under the peaks, huts with smoking chimneys, lanterns along the paths, cows in the long grass.</p>
       <p>There is nothing to win. Wander the forest, sit on a branch while the robins come down to you, fish from the end of the dock, shake a peach tree and watch the petals fall, sit out a rain shower on the porch, and sleep in the treehouse when the lanterns come on. The seasons turn every few days.</p>
+      <h3>The story</h3>
+      <p>Ren comes home after fifteen years with a broken lantern frame in his bag. Nao’s bench still stands in the lantern works, and the beacon on the ridge is still dark. Follow that thread whenever you like; the map marks where it leads.</p>
+      <p><button type="button" class="linkish" id="about-opening">Watch the opening</button><span id="about-last-wrap" hidden> or <button type="button" class="linkish" id="about-last">read the last page again</button></span></p>
       <h3>How it’s made</h3>
-      <p>The land, sky, lake, weather, trees, treehouse, huts and the wanderer are built in code with three.js, and the light changes with the hour and the season. Every sound is synthesised as you play: the wind, rain and birdsong, and the music, which is composed live from the time of day in old Japanese scales. Models were prepared in Blender, and the furniture in the treehouse room was modelled in Unreal Engine.</p>
+      <p>The land, sky, lake, weather, treehouse and huts are built in code with three.js, and the light changes with the hour and the season. The mountains across the water are real: the Hotaka range above Kamikochi, from survey data. The forest is grown from photographed branches. Every sound is synthesised as you play: the wind, rain and birdsong, and the music, which is composed live from the time of day in old Japanese scales. Models were prepared in Blender, and the furniture in the treehouse room was modelled in Unreal Engine.</p>
       <h3>Credits</h3>
       <ul class="credits" id="credits-list"></ul>
       <p class="small" id="credits-foot">Everything not listed above was made in code for this project.</p>

@@ -27,6 +27,11 @@ an entry there and here whenever a new asset goes in.
 | Photo grass clumps (field grass, sedges, rushes) | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Its grass sprite atlas, recombined with the opacity map into `public/textures/grass_atlas.webp` (`work/build_grass_atlas.py`) and re-tinted per season in the shader |
 | Grass blades, strands and lush ground texture | Sketchfab upload "Pine forest at sunset", author unknown | unconfirmed | Blade textures packed into the same atlas; its grass photo is tiled (anti-tiling, re-tinted) under the meadows as `public/textures/grass_ground.jpg` |
 | Grandma’s house: the building, tower, boat, boat shed, terrace and garden | "DAE Diorama – Grandma’s House" download you supplied. The files inside are named `1GGP04_Kosik_Artem_Diorama_ma`, so the author is probably Artem Kosik | **unconfirmed** | Taken apart in Blender (`work/blender/khata.py`): real walls, floors, doors that swing, two rooms, a clay stove, and the boat made rowable. Packed by `work/khata_pack.mjs` |
+| Birch, beech, oak, poplar, willow, pine, hazel and thicket | "Gravel rally tree pack – 27 trees, 3 seasons" download you supplied, author unknown (no licence file inside) | **unconfirmed** | `work/rally_pack.mjs` makes one piece of each tree, turns the leaf normals outward and keeps only light and dark; the season colours them in the shader |
+| The East Indiaman out at sea | "Dutch VOC ship" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Simplified and repacked by `work/new_pack.mjs`; sails far out beyond the lighthouse |
+| Fire basket of the beacon, stacks of firewood | "Firewood HP" download you supplied, author unknown (no licence file inside) | **unconfirmed** | `work/new_pack.mjs` |
+| Casks at the works and at grandma's house | "Overgrown barrel, low poly, stylized" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Only the cask is used, its moss green toned to damp wood; `work/new_pack.mjs` |
+| The arched bridge to the islet | "Japanese bridge" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Its shape, dressed in Poly Haven's scanned planks and beams; `src/world/bridge.js` |
 
 Other models added later by the wildlife work (more birds and animals) are listed in
 `src/data/credits.js` as they go in. Mirror them here.
@@ -64,6 +69,12 @@ simplified and packed by `work/khata_pack.mjs`, ground surfaces by `work/ground_
 | Sebastian Platen | Stone Fire Pit |
 | Ulan Cabanilla | Wooden Picnic Table |
 
+**Fir boughs**
+
+| Author | Assets |
+|---|---|
+| Rico Cilliers & Rob Tuytel | Fir Tree 01 (its scanned twigs, put together into branches by `work/tree_atlas.py`: the firs, the spruces and the great cedars) |
+
 **Surfaces: sand, trail, rock face, forest floor, plaster, floorboards, planks, beams**
 
 | Author | Assets |
@@ -72,6 +83,13 @@ simplified and packed by `work/khata_pack.mjs`, ground surfaces by `work/ground_
 | Charlotte Baglioni & Jenelle van Heerden | Old Wooden Floor 02 |
 | Dario Barresi & Rico Cilliers | Rock Face 03 |
 | Rob Tuytel | Brown Planks 03, Coast Sand 01, Forest Ground 01, Rough Wood, White Plaster Rough 01 |
+
+## Land survey
+
+The mountains across the water are a real place: the Hotaka range above Kamikochi in the Japanese Alps, at a little over
+half its size (`work/alps_pack.py`). The heights come from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
+on AWS (Mapzen / [Tilezen Joerd](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)): global GMTED2010 and
+SRTM terrain data courtesy of the U.S. Geological Survey.
 
 ## Type
 
@@ -94,6 +112,7 @@ name.
 | [Vite](https://vite.dev) | Vite team | MIT (build tool) |
 | [Blender](https://www.blender.org) | Blender Foundation | GPL (a tool, used to prepare and convert models; none of its code ships) |
 | [Unreal Engine 5.9](https://www.unrealengine.com) | Epic Games | Unreal Engine EULA (a tool, used to model and export the room's furniture, the lantern works and the summit pavilion; no engine code or Epic content ships) |
+| Mesh | your own language (`mesh-lang.zip`) | MIT (a tool: `work/mesh/lake.world`, run by `work/ice_map.mjs`, works out where the lake freezes and thaws first; only the resulting picture ships) |
 | glTF Transform, FBX2glTF | their authors | MIT / BSD (build tools) |
 
 ## Your own music
@@ -104,12 +123,15 @@ them is bundled. They load only when you paste a link, and their terms apply.
 ## Made in code for this project
 
 Everything not listed above is generated procedurally: the terrain, sky, clouds, stars, lake and
-ice, mountains, grass and flowers, every tree, the treehouse, huts, lanterns, fence and dock, the
+ice, grass and flowers, the blossom and fruit trees, the cedars' trunks, the treehouse, huts, lanterns, fence and dock, the
 wanderer and their animation, the birds' flocking, petals, rain, snow, smoke and fireflies. Every
 sound is synthesised too: wind, rain, water, birdsong, crickets, footsteps and the music.
 
 ## Open questions
 
+- **Five packs added in December 2026: author and licence unconfirmed** (rally trees, VOC ship, firewood, barrel, Japanese
+  bridge). None of the archives holds a licence file. Find the pages they came from and fill them in here and in
+  `src/data/credits.js`; until then treat them as not cleared for a public or commercial release.
 - **Grandma’s house diorama: author and licence unconfirmed.** Find the page it was downloaded from and fill in both
   here and in `src/data/credits.js`. Until then, treat it as not cleared for a public or commercial release.
 - **Painted horse: author and licence unconfirmed.** Find the original Sketchfab page, then fill in

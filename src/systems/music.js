@@ -128,7 +128,7 @@ export class Music {
   // called ~12×/s
   update(env, ctx) {
     const now = this.ctx.currentTime;
-    if (!this.audio.bank.inst.pad) return;                    // instruments still rendering
+    if (this.hold || !this.audio.bank.inst.pad) return;       // the film is playing its own score, or the instruments are still rendering
     if (this.nextTime < now - 0.25) this.nextTime = now + 0.1; // tab was asleep: don't rush to catch up
     while (this.nextTime < now + 0.6) {
       if (!this.piece) this.startPiece(env, ctx);

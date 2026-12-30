@@ -104,7 +104,9 @@ export function initPanels(app) {
   const aboutP = panel(about, $('about-close'));
   $('about-close').onclick = () => aboutP.hide();
   about.addEventListener('mousedown', (e) => { if (e.target === about) aboutP.hide(); });
-  $('help-about').onclick = () => aboutP.show();
+  $('help-about').onclick = () => { $('about-last-wrap').hidden = !(app.story?.step >= 3); aboutP.show(); };
+  const film = (go) => () => { aboutP.hide(); if (app.mode === 'play' && !app.activities.active) go(); else if (app.mode === 'title') document.getElementById(go === last ? 'enter' : app.story.seen ? 'replay' : 'enter').click(); else app.activities?.toast('Finish what you are doing first.'); }, last = () => app.story.playLast(), first = () => app.story.playOpening();
+  $('about-opening').onclick = film(first); $('about-last').onclick = film(last);
 
   // ---------------------------------------------------------------- Map (N)
   const map = initMap(app);

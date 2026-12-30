@@ -6,6 +6,7 @@
 // for the reflection, and for everything below the surface the frame drawn so far, colour and depth, bent by the
 // waves: the real bed, posts, rocks, fish and legs, dimmed by the length of water in front of them, with sunlight
 // focused on the bed by the waves above it.
+import { trackU, GLSL_TRACKS, GLSL_SNOW } from '../render/ground.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { LAKE, WATER_LEVEL, lakeDist, PLAY_CENTER } from './layout.js';
@@ -77,7 +78,7 @@ export const WaterShader = {
     uDeep: { value: new THREE.Color('#1b2a33') }, uShallow: { value: new THREE.Color('#38545a') },
     uSunDir: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() },
     uFogCol: { value: new THREE.Color() }, uFogDensity: { value: 0.0005 },
-    uRain: { value: 0 }, uWind: { value: 0.4 }, uSea: { value: 1 }, uFreeze: { value: 0 }, uDay: { value: 1 },
+    uRain: { value: 0 }, uWind: { value: 0.4 }, uSea: { value: 1 }, uFreeze: { value: 0 }, uIce: { value: null }, uThaw: { value: 0 }, uIceAmb: { value: new THREE.Color(0.3, 0.4, 0.55) }, ...trackU, uDay: { value: 1 },
     uLakeC: { value: new THREE.Vector4(LAKE.x, LAKE.z, LAKE.rx, LAKE.rz) },
     uHeight: { value: null }, uMap: { value: new THREE.Vector3(0, 0, 1) },
     uSeaDeep: { value: new THREE.Color('#0f2a36') }, uSeaShallow: { value: new THREE.Color('#2f7c80') },
@@ -109,7 +110,9 @@ export const WaterShader = {
     }`,
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse, tScene, tDepth, uFoam; uniform vec2 uRes; uniform mat4 uIVP; uniform float uHasScene;
-    uniform float uRain, uFreeze, uFogDensity, uDay;
+    uniform float uRain, uFreeze, uFogDensity, uDay, uThaw; uniform sampler2D uIce; uniform vec3 uIceAmb; ${GLSL_SNOW}${GLSL_TRACKS}
+    vec2 iceP(vec2 i){ return vec2(gvH(i), gvH(i + 57.3)) * 0.8 + 0.1; }
+    float iceCrack(vec2 p){ p += (vec2(gvN(p * 1.7), gvN(p * 1.7 + 23.0)) - 0.5) * 0.42; vec2 i = floor(p), f = p - i, m = vec2(0.0), mr = vec2(0.0); float a = 9.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), r = g + iceP(i + g) - f; float d = dot(r, r); if (d < a) { a = d; m = g; mr = r; } } float b = 9.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = m + vec2(x, y), r = g + iceP(i + g) - f; if (dot(mr - r, mr - r) > 1e-5) b = min(b, dot(0.5 * (mr + r), normalize(r - mr))); } return b; }
     uniform vec3 uDeep, uShallow, uSunDir, uSunCol, uFogCol, uSeaDeep, uSeaShallow;
     varying vec4 vUv; varying vec3 vWPos; varying vec2 vP; varying vec3 vGain; varying vec2 vSeaH;
     ${GLSL_NOISE}
@@ -141,7 +144,13 @@ export const WaterShader = {
         sl += rm * vec2(texture2D(uRip, ru + e.xy).r - texture2D(uRip, ru - e.xy).r, texture2D(uRip, ru + e.yx).r - texture2D(uRip, ru - e.yx).r) * ${(384 / 48 / 2).toFixed(3)};
       }
       if (uRain > 0.01) sl += vec2(ringField(p * 1.4, t * 1.3), ringField(p * 2.1 + 13.0, t * 1.7)) * 0.10 * uRain * smoothstep(70.0, 12.0, dist);
-      sl *= 1.0 - uFreeze * (1.0 - seaF);
+      // how far the ice front has passed this spot (work/mesh/lake.world: shallows and sheltered water shut first, the banks thaw first)
+      float iceLead = -1.0, iceF = 0.0;
+      if (uFreeze > 0.001 && seaF < 0.5) {
+        vec2 im = texture2D(uIce, (p - vec2(${(LAKE.x - 192).toFixed(1)}, ${(LAKE.z - 96).toFixed(1)})) / vec2(384.0, 192.0)).rg; float turn = mix(im.r, 1.0 - im.g, uThaw) + (gvN(p * 0.32) - 0.5) * 0.10 + (gvN(p * 1.6) - 0.5) * 0.04 + (gvN(p * 6.0) - 0.5) * 0.012;
+        iceLead = uFreeze * 1.2 - 0.1 - turn; iceF = smoothstep(0.0, 0.018, iceLead);
+      }
+      sl *= 1.0 - iceF;
       vec3 N = normalize(vec3(-sl.x, 1.0, -sl.y));
       // the waves too small or too far to resolve still roughen the mirror
       float var = mix(0.0004 + 0.0025 * uWind * uWind, 0.0022 + 0.017 * uSea * uSea * smoothstep(4.0, 260.0, dist), seaF) + uRain * 0.004;
@@ -193,20 +202,29 @@ export const WaterShader = {
       float crest = smoothstep(0.45, 0.98, sin(ph + (soft - 0.5) * 1.6)) * smoothstep(2.4, 1.0, depthM) * smoothstep(0.0, 0.25, depthM) * (0.35 + 0.95 * soft);
       float swash = smoothstep(0.42, 0.0, depthM) * (0.55 + 0.45 * sin(ph - 1.2 + soft)), trail = smoothstep(0.1, 0.9, sin(ph - 0.9)) * smoothstep(1.6, 0.35, depthM) * 0.55;
       float wash = uHasScene * smoothstep(0.55, 0.05, contact) * (0.6 + 0.4 * sin(ph * 2.0 + soft * 5.0)) * smoothstep(0.35, 1.2, depthM);
-      float foam = max(max(cap, crest), max(max(swash, trail), wash)) * seaF * (1.0 - uFreeze);
+      float foam = max(max(cap, crest), max(max(swash, trail), wash)) * seaF;
       foam = max(foam, clamp(rip.b * 0.8, 0.0, 1.0));
       foam = smoothstep(0.0, 0.06, foam) * smoothstep(1.02 - foam, 1.34 - foam * 0.62, web + 0.12);
       // the lake's lapping edge is only a thin bright line
-      float lap = (1.0 - seaF) * smoothstep(0.10, 0.0, contact * 0.4 + depthM * 0.5) * (0.35 + 0.35 * sin(t * 1.3 + p.x * 0.35 + p.y * 0.25)) * (1.0 - uFreeze);
+      float lap = (1.0 - seaF) * smoothstep(0.10, 0.0, contact * 0.4 + depthM * 0.5) * (0.35 + 0.35 * sin(t * 1.3 + p.x * 0.35 + p.y * 0.25)) * (1.0 - iceF);
       vec3 foamC = vec3(0.80, 0.84, 0.86) * seaLit * mix(vec3(1.0), uSunCol, 0.25) * (0.82 + 0.25 * n3.a);
       col = mix(col, foamC, clamp(foam * 0.92 + lap * 0.25, 0.0, 1.0));
       // ---- winter ice on the lake
-      if (uFreeze > 0.001 && seaF < 0.5) {
-        vec4 i2 = texture2D(uFoam, p * 0.047);        // still: the water's own patterns drift
-        vec3 ice = mix(vec3(0.60, 0.70, 0.78), vec3(0.84, 0.89, 0.94), i2.g) * seaLit; float crack = smoothstep(0.80, 0.98, i2.r) * 0.35;
-        ice = mix(ice, refl, 0.25 + 0.3 * fres) + crack * 0.25 * seaLit;
-        // the banks freeze first; blown snow lies on it in drifts
-        ice = mix(ice, vec3(0.80, 0.84, 0.90) * seaLit, smoothstep(0.42, 0.72, i2.b * 0.6 + n3.g * 0.4) * 0.75); col = mix(col, ice, smoothstep(0.0, 1.0, uFreeze * 2.0 - 1.0 + smoothstep(1.6, 0.1, depthM)));
+      if (iceF > 0.001) {
+        // clear ice over dark water: a smooth floor that mirrors more the lower you look, cracks that go down into it, thin blown snow
+        vec2 pv = V.xz / max(V.y, 0.14); float big = gvN(p * 0.07), d0 = iceCrack(p * 0.13 + big * 0.6), d1 = iceCrack((p - pv * 0.09) * 0.13 + big * 0.6), d2 = iceCrack(p * 0.47 + 9.0), d3 = iceCrack((p - pv * 0.22) * 0.31 + 4.0), wpx = clamp(dist * 0.00042, 0.002, 0.05), keep = smoothstep(0.34, 0.72, gvN(p * 0.105 + 17.0)), thin = 0.35 + 0.65 * gvN(p * 0.55 + 5.0);
+        float cr = smoothstep((0.020 + wpx) * thin, 0.0, d0) * (0.16 + 0.84 * keep) + smoothstep((0.045 + wpx) * thin, 0.0, d1) * 0.30 * (0.2 + 0.8 * keep) + smoothstep(0.016 + wpx, 0.0, d2) * 0.4 * smoothstep(0.45, 0.6, gvN(p * 0.19 + 3.0)) + smoothstep(0.06 + wpx, 0.0, d3) * 0.16; cr *= smoothstep(260.0, 30.0, dist) * 0.8 + 0.2;
+        float cloudy = smoothstep(0.40, 0.75, gvN((p - pv * 0.12) * 0.23) * 0.6 + gvN((p - pv * 0.12) * 0.9) * 0.4), bub = smoothstep(0.80, 0.9, gvN((p - pv * 0.16) * 5.3)) * smoothstep(0.5, 0.7, gvN(p * 0.3 + 11.0)) * smoothstep(40.0, 8.0, dist);
+        vec3 lightI = uSunCol * max(L.y, 0.0) * (1.0 - uRain * 0.7) + uIceAmb, ice = mix(vec3(0.030, 0.062, 0.080), vec3(0.17, 0.25, 0.29), cloudy * 0.75 + 0.2 * smoothstep(1.4, 0.2, depthM)) * lightI + (cr * vec3(0.60, 0.68, 0.74) + bub * 0.22) * lightI;
+        vec2 nI = (vec2(gvN(p * 1.9), gvN(p * 1.9 + 31.0)) - 0.5) * 0.030 + (vec2(gvN(p * 0.31), gvN(p * 0.31 + 13.0)) - 0.5) * 0.022; nI *= mix(0.55, 0.05, smoothstep(4.0, 45.0, dist)); vec4 uI = vUv; uI.xy += nI * uI.w * (0.35 + 0.65 * far); vec2 rI = uI.xy / uI.w; float rb = 0.0035 * min(1.0, dist * 0.03); vec3 mir = vec3(0.0);
+        for (int k = 0; k < 5; k++) mir += texture2D(tDiffuse, clamp(rI + vec2(sin(float(k) * 2.4), cos(float(k) * 2.4) * 2.6) * rb * (0.4 + 0.25 * float(k)), 0.002, 0.998)).rgb * 0.2;       // roughness about 0.2: a little spread, more along the line of sight
+        float cI = clamp(V.y, 0.0, 1.0), fI = 0.045 + 0.955 * pow(1.0 - cI, 4.0); fI = max(fI, 0.13) * (1.0 - 0.45 * min(cr, 1.0)); ice = ice * (1.0 - fI) + mir * fI;
+        vec3 hI = normalize(L + V); float ni = max(dot(normalize(vec3(-nI.x * 1.6, 1.0, -nI.y * 1.6)), hI), 0.0); ice += uSunCol * min(0.0016 / (3.14159 * pow(ni * ni * (0.0016 - 1.0) + 1.0, 2.0)) * 0.05, 5.0) * smoothstep(-0.02, 0.06, L.y) * (1.0 - uRain * 0.85);
+        vec2 bw = mat2(0.87, -0.49, 0.49, 0.87) * p; float drift = gvN(p * 0.055) * 0.5 + gvN(bw * vec2(0.10, 0.42)) * 0.35 + gvN(bw * vec2(0.6, 2.2)) * 0.15, sn = smoothstep(0.50, 0.80, 0.14 * (gvN(p * 3.7) + gvN(p * 11.0) - 1.0) * smoothstep(160.0, 20.0, dist) + drift + 0.34 * smoothstep(1.3, 0.15, depthM)); sn *= 0.86 + 0.14 * gvN(p * 9.0);
+        vec3 sT = snowTilt(p, dist); float sd = max(dot(normalize(vec3(sT.x, 1.0, sT.z)), L), 0.0); vec4 tkI = trkAt(p); vec3 snI = snowCol(sT.y) * (uSunCol * (sd + 0.10) * (1.0 - uRain * 0.7) + uIceAmb) * mix(vec3(1.0), vec3(0.62, 0.72, 0.88), clamp(tkI.r + tkI.b * 0.4, 0.0, 1.0) * 0.8);
+        ice = mix(ice, snI, sn * 0.94); // the young edge: thin, wet and grey, with a white lip of rime where it is growing
+        float age = smoothstep(0.02, 0.22, iceLead), lip = smoothstep(0.034, 0.006, iceLead) * (1.0 - uThaw * 0.7);
+        ice = mix(mix(col * 0.8, vec3(0.20, 0.25, 0.28) * lightI, 0.35 + 0.3 * cloudy) + mir * fI * 0.5, ice, age) + lip * vec3(0.34, 0.38, 0.41) * lightI; col = mix(col, ice, iceF);
       }
       col = mix(col, uFogCol, 1.0 - exp(-uFogDensity * uFogDensity * dist * dist));
       gl_FragColor = vec4(col, 1.0);
@@ -272,6 +290,12 @@ export class Lake {
     this.time = 0;
     this.u = this.mirror.material.uniforms;
     this.u.uFoam.value = foamSheet();
+    // when each spot of the lake freezes and thaws, worked out beforehand in Mesh (work/ice_map.mjs)
+    const blank = new THREE.DataTexture(new Uint8Array([128, 128, 0, 255]), 1, 1); blank.needsUpdate = true; this.u.uIce.value = blank;
+    this.iceReady = new THREE.ImageLoader().loadAsync(import.meta.env.BASE_URL + 'textures/land/ice.png').then((im) => {
+      const cv = document.createElement('canvas'); cv.width = 192; cv.height = 96; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); this.iceMap = g.getImageData(0, 0, 192, 96).data;
+      const t = new THREE.DataTexture(new Uint8Array(this.iceMap), 192, 96, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; this.u.uIce.value = t;
+    }).catch((e) => console.warn('the ice map did not load', e));
     if (terrain) { this.u.uHeight.value = terrain.heightTex; this.u.uMap.value.set(MAP_ORIGIN.x, MAP_ORIGIN.z, MAP_SIZE); }
     this.rip = new Ripples(renderer, terrain?.heightTex, this.u.uMap.value);
     this.hiddenDuringReflection = [];
@@ -317,7 +341,12 @@ export class Lake {
   status() { return { backend: this.ocean.backend, gpu: this.ocean.gpu?.name, N: this.ocean.N, solved: this.ocean.solved, ripples: this.rip.active }; }
 
   // the ice sheet (winter) covers the lake from bank to bank and bears a man
-  iceAt(x, z) { return this.u.uFreeze.value > 0.6 && lakeDist(x, z) < 1.5 && !this.isSea(x, z); }
+  iceAt(x, z) { const f = this.u.uFreeze.value; return f > 0.02 && lakeDist(x, z) < 1.5 && !this.isSea(x, z) && f * 1.2 - 0.1 - this.iceTurn(x, z) > (f > 0.995 ? 0 : 0.09); }
+  // when (0 → 1 through the freeze, or back through the thaw) the ice front reaches a spot
+  iceTurn(x, z) {
+    const m = this.iceMap; if (!m) return 0.5; const u = Math.max(0, Math.min(190.99, ((x - LAKE.x) / 384 + 0.5) * 192 - 0.5)), v = Math.max(0, Math.min(94.99, ((z - LAKE.z) / 192 + 0.5) * 96 - 0.5)), i = u | 0, j = v | 0, a = u - i, b = v - j, c = this.u.uThaw.value > 0.5 ? 1 : 0;
+    const at = (q, w) => m[(w * 192 + q) * 4 + c], r = ((at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b) / 255; return c ? 1 - r : r;
+  }
 
   update(env, dt, fog, focus) {
     const u = this.u;
@@ -335,7 +364,10 @@ export class Lake {
     if (focus) this.rip.update(dt, focus.x, focus.z, f > 0.3 && !this.isSea(focus.x, focus.z) ? f : 0);
     if (env.rain > 0.2 && focus && !env.snowCover) for (let i = 0; i < 2; i++) this.rip.drop(focus.x + (Math.random() - 0.5) * 30, focus.z + (Math.random() - 0.5) * 30, 0.006 + Math.random() * 0.006, 0.17);
     u.uRip.value = this.rip.texture; u.uRipW.value.set(this.rip.ox, this.rip.oz, 1 / RIPPLE_SIZE, this.rip.active ? 1 : 0);
-    u.uFreeze.value += ((env.snowCover > 0.6 ? 1 : 0) - u.uFreeze.value) * Math.min(1, dt * 0.15);
+    u.uIceAmb.value.copy(env.pal.amb);
+    // half a minute from the first skin of ice to a shut lake, half that for the thaw; a world that opens in winter is already frozen
+    const hard = env.snowCover > 0.6 ? 1 : 0; if (this.iceStarted === undefined) { this.iceStarted = true; u.uFreeze.value = hard; } else u.uFreeze.value += Math.max(-dt / 16, Math.min(dt / 32, hard - u.uFreeze.value));
+    if (u.uFreeze.value > 0.999) u.uThaw.value = 1; else if (u.uFreeze.value < 0.001) u.uThaw.value = 0;
     // tint the body of water toward the sky colours
     u.uDay.value = Math.max(0, Math.min(1, env.sunDir.y * 5 + 0.2));
     const lit = 0.18 + 0.82 * u.uDay.value;

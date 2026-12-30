@@ -59,6 +59,7 @@ export class CameraRig {
       if (d > o.w * 0.3 + 0.4) continue;
       const f = (y - this.terrain.height(o.x, o.z)) / o.h;
       if (f < 0 || f > 1.05) continue;
+      if (o.broad) { const r = f < 0.24 ? o.r + 0.25 : 0.26 * o.w * Math.sin(Math.PI * Math.min(1, 0.18 + (f - 0.24) * 1.02)) + 0.35; if (d < r) return true; continue; }
       // drooping lower branches reach ~0.1 below the crown base
       const fc = Math.max(f, CROWN_BASE);
       const r = f < CROWN_BASE - 0.11 ? o.r + 0.25 : (0.27 * Math.pow(Math.max(0, 1 - ((fc - CROWN_BASE) / (0.9 - CROWN_BASE)) * 0.93), 1.1) + 0.015) * o.w + 0.4;

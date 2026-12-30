@@ -77,37 +77,9 @@ function barkTextures() {
   return { map, bump };
 }
 
-// cedar foliage: dense sprays of scale-like needles, dark green with paler tips, packed into a rounded clump
+// cedar foliage: two photo-scanned conifer boughs (work/tree_atlas.py), base at the bottom of the picture, tip at the top
 function foliageTexture() {
-  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S;
-  const g = cv.getContext('2d'), rnd = mulberry32(5150);
-  g.clearRect(0, 0, S, S);
-  const spray = (x, y, ang, len, depth) => {
-    const ex = x + Math.cos(ang) * len, ey = y + Math.sin(ang) * len;
-    g.strokeStyle = depth === 0 ? '#2f3d1f' : '#3f5527'; g.lineWidth = depth === 0 ? 2.2 : 1.4;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(ex, ey); g.stroke();
-    // needles: short ticks along the twig, bunched
-    const n = Math.floor(len / 2.2);
-    for (let i = 0; i < n; i++) {
-      const t = i / n, px = x + (ex - x) * t, py = y + (ey - y) * t, tip = t > 0.75;
-      for (const s of [-1, 1]) {
-        const a = ang + s * (0.7 + rnd() * 0.35), l = 3 + rnd() * 3.5;
-        const shade = 0.55 + rnd() * 0.45;
-        const c = tip ? [102 * shade + 30, 128 * shade + 30, 52 * shade] : [44 * shade + 10, 70 * shade + 14, 34 * shade];
-        g.strokeStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`; g.lineWidth = 1.6;
-        g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); g.stroke();
-      }
-    }
-    if (depth < 2) for (let k = 0; k < 3; k++) spray(x + (ex - x) * (0.3 + k * 0.22), y + (ey - y) * (0.3 + k * 0.22), ang + (rnd() < 0.5 ? -1 : 1) * (0.5 + rnd() * 0.4), len * (0.42 + rnd() * 0.15), depth + 1);
-  };
-  for (let i = 0; i < 26; i++) {
-    const a = rnd() * TAU, r = rnd() * 40;
-    const x = S / 2 + Math.cos(a) * r, y = S / 2 + 18 + Math.sin(a) * r * 0.8;
-    spray(x, y, -Math.PI / 2 + (rnd() - 0.5) * 2.6, 50 + rnd() * 45, 0);
-  }
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
+  const t = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/trees/fir.webp'); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 // a fern frond: a tapering rachis with paired pinnae
@@ -285,27 +257,30 @@ export class CedarWood {
   }
 
   makeFoliage(tips) {
-    // three crossed quads per clump, alpha-tested, swaying a little in the wind
-    const quad = new THREE.PlaneGeometry(1, 1);
-    const parts = [0, Math.PI / 3, (2 * Math.PI) / 3].map((r) => { const g = quad.clone(); g.rotateY(r); return g; });
-    const flat = quad.clone(); flat.rotateX(-Math.PI / 2); flat.translate(0, 0.08, 0);
-    const pos = [], nor = [], uv = [], idx = [];
-    for (const g of [...parts, flat]) {
-      const o = pos.length / 3;
-      pos.push(...g.attributes.position.array);
-      // normals bent outward and up so the clump shades like a rounded mass rather than flat cards
-      const p = g.attributes.position.array;
-      for (let i = 0; i < p.length; i += 3) { const v = new THREE.Vector3(p[i], p[i + 1] + 0.6, p[i + 2]).normalize(); nor.push(v.x, v.y, v.z); }
-      uv.push(...g.attributes.uv.array);
-      for (const i of g.index.array) idx.push(i + o);
-    }
+    // a clump is a tuft of boughs fanned out from the end of a limb: they reach out, sag, and lift at the tip
+    const pos = [], nor = [], uv = [], idx = [], shade = [], S = 3, V3 = THREE.Vector3;
+    const bough = (yaw, pitch, roll, len, w, half, from) => {
+      const f = new V3(Math.cos(yaw), 0, Math.sin(yaw)), side = new V3(-f.z, 0, f.x).applyAxisAngle(f, roll), o = pos.length / 3; let x = from, y = 0, a = pitch;
+      for (let i = 0; i <= S; i++) {
+        const t = i / S; const n = new V3().crossVectors(side, new V3(f.x * Math.cos(a), Math.sin(a), f.z * Math.cos(a))); if (n.y < 0) n.negate();
+        for (const k of [-0.5, 0.5]) {
+          const P = new V3(f.x * x, y, f.z * x).addScaledVector(side, k * w); pos.push(P.x, P.y, P.z);
+          const N = n.clone().multiplyScalar(0.75).add(new V3(P.x, P.y * 0.6 + 0.35, P.z).normalize()).normalize(); nor.push(N.x, N.y, N.z);
+          uv.push(half * 0.5 + (k + 0.5) * 0.48 + 0.01, 0.13 + t * 0.86); const d = 0.34 + 0.66 * Math.min(1, Math.max(0, x) * 1.7 + 0.12 * t); shade.push(d, d, d);
+        }
+        x += (Math.cos(a) * len) / S; y += (Math.sin(a) * len) / S; a += i < 1 ? -0.42 : 0.34;
+      }
+      for (let i = 0; i < S; i++) { const b = o + i * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+    };
+    [[0, 0.05, 0.25, 0.92, 0.52], [0.75, -0.02, -0.5, 0.80, 0.48], [-0.8, 0.0, 0.55, 0.82, 0.48], [1.65, 0.12, 0.35, 0.62, 0.42], [-1.6, 0.1, -0.3, 0.64, 0.42], [0.3, 0.62, 1.1, 0.62, 0.42], [-0.35, -0.55, -0.9, 0.66, 0.44], [3.0, 0.25, 0.2, 0.46, 0.38]].forEach(([a, b, c, l, w], i) => bough(a, b, c, l, w, i % 2, -0.12));
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
     g.setIndex(idx);
     this.uTime = { value: 0 }; this.uWind = { value: 0.5 };
-    const mat = new THREE.MeshStandardMaterial({ map: foliageTexture(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, color: '#c9d6b4' });
+    const mat = new THREE.MeshStandardMaterial({ map: foliageTexture(), vertexColors: true, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.86, color: '#6f7f5c' });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = this.uTime; sh.uniforms.uWind = this.uWind;
       sh.vertexShader = 'uniform float uTime, uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -316,24 +291,25 @@ export class CedarWood {
           transformed.x += sin(uTime * 0.9 + ph) * sway * (0.5 + position.y);
           transformed.z += cos(uTime * 0.7 + ph * 1.3) * sway * 0.6 * (0.5 + position.y);
         }`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        { vec2 ts = vMapUv * 1024.0, tx = dFdx(ts), ty = dFdy(ts); diffuseColor.a *= 1.0 + 0.13 * max(0.0, 0.5 * log2(max(dot(tx, tx), dot(ty, ty)))); }      // full crowns in the distance`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if NUM_DIR_LIGHTS > 0
           {   // light through the needles when looking toward the sun
             float back = max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0);
-            reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * pow(back, 5.0) * 0.5;
+            reflectedLight.directDiffuse += diffuseColor.rgb * directionalLights[0].color * pow(back, 5.0) * 0.2; reflectedLight.directSpecular *= 0.2; reflectedLight.indirectSpecular *= 0.5;
           }
         #endif`);
       patchCamFade(sh);
     };
-    mat.customProgramCacheKey = () => 'cedar-foliage-cf';
+    mat.customProgramCacheKey = () => 'cedar-boughs-cf';
     const im = new THREE.InstancedMesh(g, mat, tips.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3();
     const col = new THREE.Color();
     const rnd = mulberry32(919);
     tips.forEach((t, i) => {
-      e.set(t.tilt, t.a, t.tilt * 0.5); q.setFromEuler(e); sc.set(t.size, t.size * 0.8, t.size);
+      e.set(t.tilt, -t.a, t.tilt * 0.6 - 0.08, 'YXZ'); q.setFromEuler(e); sc.setScalar(t.size * 1.08);
       m4.compose(new THREE.Vector3(t.x, t.y, t.z), q, sc); im.setMatrixAt(i, m4);
-      col.setHSL(0.24 + rnd() * 0.04, 0.35 + rnd() * 0.15, 0.38 + rnd() * 0.12); im.setColorAt(i, col);
+      col.setRGB(0.62 + rnd() * 0.3, 0.74 + rnd() * 0.26, 0.62 + rnd() * 0.2).multiplyScalar(0.72 + rnd() * 0.3); im.setColorAt(i, col);
     });
     im.castShadow = true; im.receiveShadow = true;
     im.computeBoundingSphere();
@@ -521,7 +497,12 @@ export class CedarWood {
       n.needsUpdate = true; g.normalizeNormals?.();
       return g;
     })();
-    const fernMat = new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 });
+    const fernMat = new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 }); this.uSnowF = { value: 0 };
+    fernMat.onBeforeCompile = (sh) => { // in winter they are bent brown fronds with snow lying along them
+      sh.uniforms.uSnowF = this.uSnowF; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSnowF;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y *= 1.0 - 0.5 * uSnowF;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowF;').replace('#include <color_fragment>', `#include <color_fragment>
+        { float l = dot(diffuseColor.rgb, vec3(0.33)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.25, 0.86, 0.55) * l * 1.5, uSnowF); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.82, 0.88), uSnowF * (1.0 - smoothstep(0.10, 0.34, abs(vMapUv.x - 0.5) + 0.12 * sin(vMapUv.y * 31.0)))); }`); };
+    fernMat.customProgramCacheKey = () => 'cedar-fern';
     const list = [];
     for (let k = 0; k < 4000 && list.length < 650; k++) {
       const a = rnd() * TAU, r = Math.sqrt(rnd()) * CW.r * 0.95, x = CW.x + Math.cos(a) * r, z = CW.z + Math.sin(a) * r;
@@ -573,7 +554,7 @@ export class CedarWood {
   }
 
   update(env, dt, camPos) {
-    this.uTime.value = env.elapsed; this.uWind.value = env.wind;
+    this.uTime.value = env.elapsed; this.uWind.value = env.wind; if (this.uSnowF) this.uSnowF.value = env.snowCover;
     const d = Math.hypot(camPos.x - CW.x, camPos.z - CW.z);
     for (const o of this.near) o.visible = d < CW.r + 140;
     // shafts: only with the sun up and the sky clear, strongest in the morning and evening when they slant

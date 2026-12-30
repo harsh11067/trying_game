@@ -123,7 +123,7 @@ export class Factory {
         if (/^Brick/.test(key) && brick) { m.map = brick; m.color.set(key === 'BrickDark' ? '#8f7f78' : '#ffffff'); if (brickN) { m.normalMap = brickN; m.normalScale.set(0.9, 0.9); } m.roughness = 0.92; }
         if (/^Concrete/.test(key) && concrete) { m.map = concrete; m.roughness = 0.9; }
         if (/^(Timber|DarkWood)$/.test(key) && grain) { m.map = grain; if (grainN) { m.normalMap = grainN; m.normalScale.set(0.4, 0.4); } }
-        if (/^(Iron|Steel|SteelDark|Brass|Copper)$/.test(key)) { m.metalness = Math.min(m.metalness, 0.55); m.roughness = Math.max(0.4, m.roughness); }
+        if (/^(Iron|Steel|SteelDark|Brass|Copper)$/.test(key)) { m.metalness = Math.min(m.metalness, 0.4); m.roughness = Math.max(0.42, m.roughness); if (key === 'Iron') m.color.set('#4a4440'); if (key === 'SteelDark') m.color.set('#4d5257'); if (grainN && /Iron|Steel/.test(key)) { m.normalMap = grainN; m.normalScale.set(0.22, 0.22); } }
         if (key === 'Kawara') { m.metalness = 0.15; m.roughness = 0.45; }
         if (key === 'LanternLit') { m.emissive = new THREE.Color('#ff7a3a'); m.emissiveIntensity = 0; this.litMat = m; }
         if (key === 'Noren' || key === 'NorenCrest') m.side = THREE.DoubleSide;
@@ -191,9 +191,19 @@ export class Factory {
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshStandardMaterial({ color: '#a63a2c', roughness: 0.5 })); knob.position.y = 0.95; this.leverArm.add(knob);
     this.leverArm.rotation.x = -0.45;
     this.root.add(lever);
-    const prof = []; for (let k = 0; k <= 10; k++) { const v = k / 10; prof.push(new THREE.Vector2(0.1 * (0.62 + 0.38 * Math.sin(Math.PI * (0.1 + 0.8 * v))), 0.22 * v)); }
-    const lg = new THREE.LatheGeometry([new THREE.Vector2(0, 0), ...prof, new THREE.Vector2(0, 0.22)], 14);
-    this.convey = new THREE.InstancedMesh(lg, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 }), 8);
+    // each one paper over bamboo hoops: the paper sinks between the hoops, black lacquered rims hold it top and bottom, and the light of the hall comes through it
+    const prof = [], RIBS = 11, N = 77, bow = (v) => 0.104 * (0.6 + 0.4 * Math.sin(Math.PI * (0.08 + 0.84 * v))); for (let k = 0; k <= N; k++) { const v = k / N, dip = Math.abs(Math.sin(Math.PI * v * RIBS)); prof.push(new THREE.Vector2(bow(v) - 0.0042 * Math.pow(dip, 0.7), 0.022 + 0.2 * v)); }
+    const ring = (y, r) => [[r - 0.012, y], [r, y], [r, y + 0.022], [r - 0.012, y + 0.022]].map((a) => new THREE.Vector2(...a)), r0 = bow(0) + 0.003;
+    const lg = new THREE.LatheGeometry([...ring(0, r0), ...prof, ...ring(0.222, r0), new THREE.Vector2(r0 - 0.014, 0.21), new THREE.Vector2(r0 - 0.016, 0.03), new THREE.Vector2(0, 0.026)], 26);
+    const lm = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.82, side: THREE.DoubleSide }); lm.userData.noWeather = true;
+    lm.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLan;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLan = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLan; float lh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }').replace('#include <color_fragment>', `#include <color_fragment>
+        float lv = (vLan.y - 0.022) / 0.2, la = atan(vLan.z, vLan.x), rim = step(lv, 0.0) + step(1.0, lv), hoop = 1.0 - smoothstep(0.0, 0.16, abs(fract(lv * ${RIBS}.0 + 0.5) - 0.5)), seam = 1.0 - smoothstep(0.0, 0.05, abs(fract(la * 1.2732) - 0.5));
+        float fib = lh(floor(vec2(la * 60.0, vLan.y * 900.0))) * 0.5 + lh(floor(vec2(la * 17.0, vLan.y * 260.0))) * 0.5; diffuseColor.rgb *= (0.86 + 0.2 * fib) * (1.0 - 0.36 * hoop) * (1.0 - 0.16 * seam); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.013, 0.012), min(rim, 1.0));`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * (0.12 + 0.35 * smoothstep(0.1, 0.75, lv)) * (1.0 - min(rim, 1.0));');
+    }; lm.customProgramCacheKey = () => 'conveyor-lantern';
+    this.convey = new THREE.InstancedMesh(lg, lm, 8);
     const cols = [new THREE.Color('#c8402e'), new THREE.Color('#f2e2c2')];
     for (let i = 0; i < 8; i++) this.convey.setColorAt(i, cols[i % 3 === 2 ? 1 : 0]);
     this.convey.castShadow = true; this.convey.frustumCulled = false;

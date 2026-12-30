@@ -66,7 +66,7 @@ export const PICK_GLSL = /* glsl */`
 const FRAG = /* glsl */`
   #include <common>
   #include <packing>
-  #include <lights_pars_begin>
+
   ${SHADOW_FRAG}
   ${FOLIAGE_LIGHT}
   uniform sampler2D uAtlas;
@@ -87,7 +87,7 @@ const FRAG = /* glsl */`
     float t = vV;
     // season palette with patches of deeper and paler green, sun-bleached tips and dry straws
     vec3 tipC = mix(uTip, uTip * vec3(1.14, 1.02, 0.76), vVar);
-    tipC *= vec3(0.84, 1.0, 0.8);
+    tipC *= vec3(0.94, 1.0, 0.84);
     tipC *= mix(vec3(0.62, 0.8, 0.66), vec3(1.06, 1.02, 0.84), smoothstep(0.15, 0.85, vPatch));
     tipC = mix(tipC, tipC * vec3(1.08, 1.1, 0.82), lawn * 0.5);
     tipC = mix(tipC, tipC * vec3(1.2, 1.02, 0.62), tall * 0.6 * smoothstep(0.35, 1.0, t));
@@ -102,7 +102,7 @@ const FRAG = /* glsl */`
     col = mix(col, vec3(dot(col, vec3(0.33))), 0.1);
     col *= (0.86 + 0.28 * vGust) * 0.8;
     col *= mix(vec3(1.0), vec3(0.5, 0.56, 0.55), smoothstep(0.1, 0.7, vCanopy));
-    col = mix(col, vec3(0.86, 0.9, 0.95), uSnow * smoothstep(0.35, 0.9, t) * 0.7);
+    col = mix(col, vec3(0.40, 0.31, 0.19) * (0.55 + 0.6 * fract(vVar * 9.7)) * detail * (0.55 + 0.5 * t), smoothstep(0.15, 0.7, uSnow)); col = mix(col, vec3(0.60, 0.63, 0.68) * (0.7 + 0.3 * detail), smoothstep(0.3, 0.9, uSnow) * (0.22 + 0.6 * smoothstep(0.05, 0.8, t)));      // hoar frost
     vec3 N = normalize(gl_FrontFacing ? vN : -vN);
     float ao = 0.3 + 0.7 * smoothstep(0.0, 0.7, t);
     vec3 lit = foliageLight(col, N, vWP, t, 0.35, uSunDir, uSunCol, uAmb * 0.95, ao);
@@ -170,6 +170,7 @@ export class GrassCards {
           float tall = smoothstep(0.6, 0.92, zone);
           // fewer cards on the grazed lawn (the blades carry it), tussocks in the wild grass
           keep *= mix(1.0, 0.55, lawn) * mix(1.0, smoothstep(0.15, 0.55, patch2 + aOff.w * 0.3), tall * 0.6);
+          keep *= mix(1.0, step(fract(aOff.z * 3.71 + aOff.w * 9.13), 0.035), smoothstep(0.2, 0.85, uSnow)); vec4 tk = trkAt(base); float trod = clamp(max(tk.r, tk.b * 1.15), 0.0, 1.0);
           if (keep < 0.08) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
           int sp = pickSprite(zone, fract(aOff.w * 13.7 + aOff.z * 0.31), patch2);
           vec4 rc = uRects[sp]; vec4 spec = uSpec[sp];
@@ -184,7 +185,7 @@ export class GrassCards {
           p.xz *= W;
           float a = aOff.z;
           mat2 rot = mat2(cos(a), -sin(a), sin(a), cos(a));
-          p.xz = rot * p.xz;
+          p.xz = rot * p.xz; float hs = groundH(base + p.xz) - h;      // each side of the clump stands on its own bit of ground
           float above = clamp((t - spec.z) / max(1.0 - spec.z, 0.01), 0.0, 1.0);
           // wind: the same travelling gusts as the blades, plus flutter
           float gust = snoise(base * 0.035 - vec2(uTime * 0.35, uTime * 0.12)) * 0.5 + 0.5;
@@ -201,9 +202,9 @@ export class GrassCards {
           float pdL = length(pdV), pdA = atan(pdV.y, pdV.x + 1e-5);
           float pdR = uPush.w * (0.86 + 0.1 * sin(pdA * 3.0 + 1.3) + 0.07 * sin(pdA * 5.0 + 0.4));   // ragged, not a disc
           float flatK = uPush.z * smoothstep(pdR * 1.25, pdR * 0.3, pdL);
-          p.y *= mix(1.0, 0.1, flatK);
+          p.y *= mix(1.0, 0.1, flatK) * (1.0 - 0.75 * trod);
           p.xz += normalize(away + 0.0001) * flatK * above * H * 0.75;
-          vec3 wp = vec3(base.x, h - 0.03, base.y) + p;
+          vec3 wp = vec3(base.x, h - 0.03 + hs, base.y) + p;
           // soft clump normal: outward from the tuft and up
           vec3 nL = normalize(vec3(position.x * 1.6, 0.9 + 0.4 * t, position.z * 1.6));
           nL.xz = rot * nL.xz;

@@ -4,6 +4,11 @@ A small place to live in for a while. A cherry-blossom treehouse on a knoll, a m
 alpine peaks, wooden huts with smoking chimneys, lanterns along the paths, cows in the meadow.
 Everything runs in the browser with three.js. There is no game engine.
 
+It opens with a story, **A light left burning**: Ren comes home after fifteen years with a broken lantern frame in his bag.
+The film can be skipped at any moment (**Esc**, or Skip), and what it begins you finish by playing: start the old engine
+in the lantern works, mend Nao's lantern at the bench, and carry it up the ridge to light the beacon. That opens the last
+page of his notebook, and the beacon stays lit in your valley. Both films can be seen again from **B** (About).
+
 ## Run it
 
 ```bash
@@ -24,6 +29,8 @@ Your progress is saved in the browser: the time, day, season, journal and where 
 | Swim | Walk to the end of the dock and **E** dives in, or wade out past your depth. WASD to swim, Shift to go faster; head for the shore to climb out |
 | The lantern works | A Meiji-style brick mill with a sawtooth tiled roof, up the gravel lane off the meadow lane east of the village. Pull the lever by the engine (**E**) and the boiler fire roars, the flywheel turns the line shaft, the press gears mesh and paper lanterns ride the conveyor; the chimney smokes. **E** at a workbench to sit and make a paper lantern (it goes in your journal). The wall clock keeps the valley's time |
 | Hike the ridge | The trail leaves the east lake path and climbs the hill north of the lake in switchbacks, with marker posts, stepping stones, signposts and stone lanterns. **E** at the trailhead and he walks it himself (any move key takes over). On top: a pavilion on a stone terrace (sit and take in the view; time drifts), a brass scope that looks across to the treehouse, a cairn, a campfire to light and sit by, and at night **E** to lie back and watch the stars. **E** at the top to hike back down |
+| Nao's lantern | The story's thread, shown at the top right: the works, then the bench, then the beacon on the ridge |
+| The islet | An arched bridge leaves the lake path west of the dock. A log to sit on, a stone lantern, a blossom tree and water on every side; swim under the arch, or walk round it on the ice |
 | Pet the animals | Walk up to the horse or a cow that is standing still and press **E** |
 | Lie in the grass | The Lie down button. He lies back, stretches his arms over his head after a while, and dozes off if you leave him; he stretches when he gets up |
 | Sit on a branch and watch birds | Climb the treehouse stairs and walk out by the big limb, or go to the old tree leaning over the lake shore. Robins come to land beside you |
@@ -52,15 +59,30 @@ Rain comes on its own on some days. In winter the lake freezes from bank to bank
     cannot run. WebGPU does the simulation, and its results are read back into textures and buffers.
 - Scanned surfaces and models from Poly Haven: `layers.js` (sand, trail, rock and forest floor for the ground, the
   boulders and the mountains), `nature.js` (rocks, stumps, trunks, plants), `khata.js` (grandma's house).
-- `impostor.js`: every tree past the near ones is one lit picture of the detailed tree, two triangles each.
+- `src/story/`: the two films. `cinema.js` is a small film engine (shots, cuts, words, lens) that uses the real valley as its
+  set; `films.js` holds the shots and the words; `story.js` is the arc you play; `props.js` the lantern and the beacon.
+- `src/render/`: the light. Twelve things, kept in every season:
+  1. layered noise shapes snow banks along the lanes and lays patches on roofs, trees, horses and the wanderer;
+  2. normal maps for tread: his prints, hoof prints and cart lanes press into snow, mud and grass (`ground.js`);
+  3. roughness by material: wet ice about 0.2, loose snow 0.9;
+  4. soft blue-grey contact shade under everything that stands on something (`film.js`);
+  5. one painted evening sky lights the world and is what it reflects (`skymap.js`);
+  6. shadows that soften with distance from what casts them, near and far (`shadows.js`);
+  7. the lake, and in winter the ice, as a true mirror with cracks and thin snow (`water.js`);
+  8. light through snow crests, petals, leaves and grass;
+  9. kicked-up snow and dust with weight and air drag (`particles.js`, `ground.js`);
+  10. haze that lies near the ground, sun shafts cut by trees, halos round lamps (`air.js`);
+  11. motion blur along each pixel's own path, the wanderer kept sharp;
+  12. a film print: warm lights, blue shadows, bloom, vignette, grain.
+- `woods.js`: ten kinds of tree from scanned branches; past the near ones each is one lit picture, two triangles.
 - `src/world/`: the land.
   - Heightfield terrain with baked path, forest and shore masks.
   - A procedural sky dome with clouds, stars and moon.
   - A reflective lake with ripples and rain rings, and ice in winter.
-  - Ridged alpine mountains with snow couloirs and alpenglow.
+  - The Hotaka range above Kamikochi, from survey data, with snow couloirs and alpenglow.
   - 170k instanced grass blades with wind and trampling, and wildflowers.
   - A recursive tree generator for the blossom and peach trees.
-  - An instanced spruce forest with LODs, plus the treehouse, huts, lanterns, fence and dock.
+  - The treehouse, huts, lanterns, fence and dock.
   - The treehouse room (`public/models/treehouse_interior.glb`) was modelled in Unreal Engine 5.9 with Geometry
     Script, from Python driven over the Unreal MCP connection. `work/unreal/` holds the scripts:
     - materials;
@@ -103,7 +125,8 @@ URL flags for quick checks: `?play` skips the title, `?hour=18.5`, `?season=0..3
 `?act=bench|branch|shore|fish|bed|chair|armchair` starts an activity, and `?clean` hides the UI.
 `?ocean=js` runs the water and fish without WebGPU. `work/walls_check.mjs` runs at every wall and object to see that
 nothing can be walked through, `work/ocean_check.mjs` compares the WGSL solvers with the JavaScript ones, and
-`work/check_all.mjs` plays through the whole game. `work/room_check.mjs` renders the room scenes in one headless session.
+`work/check_all.mjs` plays through the whole game, `work/story_check.mjs` the story from the first step to the last page, and
+`work/isle_check.mjs` the bridge, the islet and the ice. `work/room_check.mjs` renders the room scenes in one headless session.
 
 `work/shot.mjs` takes headless screenshots. `test/viewer.html` and `test/wanderer.html` show the models on their own.
 

@@ -103,12 +103,13 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, s = this.settings;
     this.master.gain.setTargetAtTime(this.muted ? 0 : s.master, t, 0.25);
-    this.ambBus.gain.setTargetAtTime(s.ambience * (this.ducked ? 0.6 : 1), t, 0.4);
+    this.ambBus.gain.setTargetAtTime(s.ambience * (this.ducked ? 0.6 : this.filming ? 0.7 : 1), t, 0.4);
     this.musicBus.gain.setTargetAtTime(this.ducked ? 0 : s.music * 0.9, t, 0.6);
     if (this.music) this.music.tempo = s.tempo;
   }
   set(key, v) { this.settings[key] = v; this.applyLevels(); }
   duck(on) { this.ducked = on; this.applyLevels(); }
+  filmDuck(on) { this.filming = on; this.applyLevels(); }       // under a film the birds and the wind stand back a little
   toggleMute() { if (!this.ctx) return; this.muted = !this.muted; this.applyLevels(); }
 
   // ---------------------------------------------------------------- one-shots

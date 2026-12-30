@@ -1,7 +1,7 @@
 // Quick map of the valley (N or the Map button). The land is painted once, lazily, from the same
 // baked data the terrain uses (paths, forest, grass zones, shore, heights) plus the real tree
 // positions, like a hand-tinted survey sheet. Only the small marker layer redraws while it is open.
-import { WATER_LEVEL, TREEHOUSE, DOCK, CABINS, ORCHARD, BLOSSOM_TREES, BRANCH_TREE, PLAY_CENTER, FACTORY, HIKE, LIGHTHOUSE, KHATA, CEDAR_WOOD, COVE, lighthouseYaw } from '../world/layout.js';
+import { WATER_LEVEL, TREEHOUSE, DOCK, CABINS, ORCHARD, BLOSSOM_TREES, BRANCH_TREE, PLAY_CENTER, FACTORY, HIKE, LIGHTHOUSE, KHATA, CEDAR_WOOD, COVE, ISLE, lighthouseYaw } from '../world/layout.js';
 import { MAP_SIZE, MAP_RES, MAP_ORIGIN } from '../world/terrain.js';
 
 // same pastures as terrain.js (kept in step by hand; that file doesn't export them)
@@ -19,6 +19,7 @@ const LANDMARKS = [
   { name: 'Old tree', x: -152, z: 0, kind: 'oldtree', id: 'oldtree-w' },
   { name: 'Ponderosa pines', x: 146, z: -99, kind: 'pines' },
   { name: 'Sitting branch', x: BRANCH_TREE.x, z: BRANCH_TREE.z, kind: 'branch' },
+  { name: 'Islet', x: ISLE.x, z: ISLE.z, kind: 'isle' },
   { name: 'Orchard', x: -88, z: 82, kind: 'orchard' },
   { name: 'Pasture', x: 30, z: 62, kind: 'pasture' },
   { name: 'Lantern works', x: FACTORY.x, z: FACTORY.z, kind: 'works' },
@@ -196,6 +197,7 @@ export function initMap(app) {
     label('Orchard', -96, 90, { size: 13, dy: 0, color: '#3f4a22' });
     label('Pasture', 30, 62, { size: 13, dy: 0, color: '#4a5a2a' });
     label('Sitting branch', BRANCH_TREE.x, BRANCH_TREE.z, { size: 12, dy: 12 });
+    label('islet', ISLE.x, ISLE.z, { size: 11, italic: true, dy: -10, color: '#23485a' });
     label('Lantern works', FACTORY.x, FACTORY.z, { size: 13, dy: 16 });
     label('Ridge lookout', HIKE.lookout.x, HIKE.lookout.z, { size: 13, dy: -16 });
     label('Grandma’s house', KHATA.x, KHATA.z, { size: 13, dy: -14 });
@@ -245,6 +247,11 @@ export function initMap(app) {
     const ctx = over.getContext('2d');
     ctx.clearRect(0, 0, size, size);
     const p = app.player?.pos; if (!p) return;
+    const goal = app.story?.goal();
+    if (goal) {                                                  // where the story waits: a small flame-coloured ring
+      const [gx, gy] = toPx(goal.x, goal.z), q = size / 700, w = 0.5 + 0.5 * Math.sin((performance.now() - t0) / 420);
+      ctx.strokeStyle = '#f08a3c'; ctx.lineWidth = 2.4 * q; ctx.beginPath(); ctx.arc(gx, gy, (11 + 2 * w) * q, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = `rgba(255,190,110,${0.35 + 0.3 * w})`; ctx.beginPath(); ctx.arc(gx, gy, 5 * q, 0, Math.PI * 2); ctx.fill();
+    }
     const [px, py] = toPx(p.x, p.z);
     const k = size / 700, yaw = app.player.yaw || 0;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);              // facing, in map space (x right, z down)
@@ -271,8 +278,9 @@ export function initMap(app) {
     lastList = now;
     const p = app.player?.pos; if (!p) return;
     const seen = new Set();
-    const items = LANDMARKS.map((l) => ({ ...l, d: Math.hypot(l.x - p.x, l.z - p.z) }))
-      .sort((a, b) => a.d - b.d)
+    const goal = app.story?.goal();
+    const items = [...(goal ? [{ ...goal, kind: 'goal' }] : []), ...LANDMARKS].map((l) => ({ ...l, d: Math.hypot(l.x - p.x, l.z - p.z) }))
+      .sort((a, b) => (b.kind === 'goal') - (a.kind === 'goal') || a.d - b.d)
       .filter((l) => { if (l.kind === 'hut' || l.kind === 'oldtree') { if (seen.has(l.kind)) return false; seen.add(l.kind); } return true; })
       .slice(0, 8);
     const html = items.map((l) => `<li><span class="mn-name">${l.kind === 'hut' ? 'Nearest hut' : l.name}</span><span class="mn-where">${l.d < 12 ? 'here' : `${Math.round(l.d / 5) * 5} m ${bearing(p.x, p.z, l.x, l.z)}`}</span></li>`).join('');

@@ -1,73 +1,24 @@
-// Dark spruce forest that wraps the valley, plus rocks and undergrowth.
-// Instanced per 80 m chunk so frustum + shadow culling work, cards of needles near by, one lit picture per tree beyond.
+// The woods that wrap the valley, plus rocks and undergrowth: firs up the slopes and at their back, beech and oak lower down,
+// birches where the light gets in, pines on the dry ground, poplars by the fields and willows with their feet in the lake.
+// Each tree near the eye is drawn as itself (one instanced mesh a kind, filled afresh every frame with what is in view);
+// beyond that it is one lit picture (woods.js), instanced per 120 m chunk.
 import * as THREE from 'three';
-import { mulberry32, noise2, fbm } from '../core/noise.js';
-import { spruceTexture, spruceCardGeometry, patchCardShader } from './spruce.js';
+import { mulberry32, noise2, fbm, smoothstep } from '../core/noise.js';
+import { Woods, KIND, lodU } from './woods.js';
 import { mountainHeight } from './mountains.js';
-import { forestDensity, lakeDist, PLAY_CENTER, TREEHOUSE, CABINS, ORCHARD, BLOSSOM_TREES, DOCK, BRANCH_TREE, START, FACTORY, HIKE, CEDAR_WOOD, KHATA } from './layout.js';
+import { forestDensity, lakeDist, LAKE, PLAY_CENTER, TREEHOUSE, CABINS, ORCHARD, BLOSSOM_TREES, DOCK, BRANCH_TREE, START, FACTORY, HIKE, CEDAR_WOOD, KHATA } from './layout.js';
 import { cedarSpots } from './cedarwood.js';
-import { bakeImpostor, impostorGeometry, impostorMaterial } from './impostor.js';
 import { layerUniforms, GLSL_LAYERS } from './layers.js';
-import { patchCamFade, camFade } from './camfade.js';
+import { camFade } from './camfade.js';
 
 const CHUNK = 120;
 const FAR_SECTORS = 20;
-const CARD_DIST = 135;   // chunk-centre distance inside which trees use branch cards
+const CARD_DIST = 135;   // about twice how far trees are drawn as themselves (the quality setting)
+const NEAR_MAX = 240;    // of any one kind
 const smoothstep01 = (v) => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
 
 export const CROWN_BASE = 0.24;
-function spruceGeometry(layers, radial, withMid, crownBase = CROWN_BASE) {
-  const pos = [], nor = [], col = [], idx = [];
-  const rnd = mulberry32(layers * 31 + radial);
-  const push = (x, y, z, nx, ny, nz, c) => { pos.push(x, y, z); nor.push(nx, ny, nz); col.push(c, c, c); return pos.length / 3 - 1; };
-  // trunk
-  const tr = 0.018, trH = 0.3;
-  for (let k = 0; k < 6; k++) {
-    const a0 = (k / 6) * Math.PI * 2, a1 = ((k + 1) / 6) * Math.PI * 2;
-    const b = pos.length / 3;
-    push(Math.cos(a0) * tr, -0.05, Math.sin(a0) * tr, Math.cos(a0), 0, Math.sin(a0), 0.25);
-    push(Math.cos(a1) * tr, -0.05, Math.sin(a1) * tr, Math.cos(a1), 0, Math.sin(a1), 0.25);
-    push(Math.cos(a1) * tr * 0.7, trH, Math.sin(a1) * tr * 0.7, Math.cos(a1), 0, Math.sin(a1), 0.2);
-    push(Math.cos(a0) * tr * 0.7, trH, Math.sin(a0) * tr * 0.7, Math.cos(a0), 0, Math.sin(a0), 0.2);
-    idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
-  }
-  for (let i = 0; i < layers; i++) {
-    const f = i / (layers - 1);
-    const yb = crownBase + (0.9 - crownBase) * Math.pow(f, 0.92);
-    const hs = 0.2 + 0.05 * (1 - f);
-    const r = 0.27 * Math.pow(1 - f * 0.93, 1.1) + 0.015;
-    const rot = rnd() * Math.PI;
-    const top = push(0, yb + hs, 0, 0, 1, 0, 0.38);
-    const mid = [], rim = [];
-    for (let k = 0; k < radial; k++) {
-      const a = rot + (k / radial) * Math.PI * 2;
-      const jag = 0.78 + 0.38 * rnd();
-      const rr = r * jag;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const ny = 0.65;
-      if (withMid) mid.push(push(ca * rr * 0.55, yb + hs * 0.42, sa * rr * 0.55, ca, ny + 0.2, sa, 0.62));
-      rim.push(push(ca * rr, yb - 0.03 - rr * (0.18 + 0.12 * (1 - f)), sa * rr, ca, ny, sa, 0.95 + rnd() * 0.15));
-    }
-    for (let k = 0; k < radial; k++) {
-      const k1 = (k + 1) % radial;
-      if (withMid) {
-        idx.push(top, mid[k1], mid[k]);
-        idx.push(mid[k], mid[k1], rim[k1], mid[k], rim[k1], rim[k]);
-      } else idx.push(top, rim[k1], rim[k]);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  const n = new THREE.Float32BufferAttribute(nor, 3); n.normalized = false;
-  g.setAttribute('normal', n);
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.normalizeNormals?.();
-  const na = g.attributes.normal;
-  for (let i = 0; i < na.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(na, i).normalize(); na.setXYZ(i, v.x, v.y, v.z); }
-  return g;
-}
-
+const BROAD = new Set(['birch', 'beech', 'oak', 'poplar', 'willow', 'hazel', 'thicket']);
 function rockGeometry(seed) {
   const g = new THREE.IcosahedronGeometry(1, 2);
   const p = g.attributes.position;
@@ -82,59 +33,12 @@ function rockGeometry(seed) {
 }
 
 export class Forest {
-  constructor(scene, terrain, env, colliders, renderer, haze) {
+  constructor(scene, terrain, env, colliders, renderer, haze, kinds) {
     this.terrain = terrain;
     this.uniforms = { uTime: { value: 0 }, uWind: { value: 0.5 }, uSnow: { value: 0 }, uPine: { value: new THREE.Color('#24402c') } };
-    const mat = (castShadowSoft = true) => {
-      const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide });
-      m.onBeforeCompile = (sh) => {
-        Object.assign(sh.uniforms, this.uniforms);
-        sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uTime, uWind; varying vec3 vFN, vBark; varying float vVar;')
-          .replace('#include <begin_vertex>', `#include <begin_vertex>
-            vBark = position;
-            vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
-            float ph = ip.x * 0.11 + ip.z * 0.07;
-            vVar = fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453);
-            float s = transformed.y * transformed.y;
-            transformed.x += (sin(uTime * 0.8 + ph) * 0.012 + sin(uTime * 2.1 + ph * 3.0) * 0.004) * s * (0.5 + uWind);
-            transformed.z += cos(uTime * 0.7 + ph) * 0.008 * s * (0.5 + uWind);`)
-          .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvFN = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal);');
-        sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uSnow; uniform vec3 uPine; varying vec3 vFN, vBark; varying float vVar;\nfloat barkH(vec2 p){ p.x = mod(p.x, 48.0); return fract(sin(dot(p, vec2(12.71, 78.23))) * 43758.55); }\nfloat barkN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(barkH(i), barkH(i + vec2(1, 0)), f.x), mix(barkH(i + vec2(0, 1)), barkH(i + vec2(1, 1)), f.x), f.y); }')
-          .replace('#include <color_fragment>', `#include <color_fragment>
-            // no two spruces quite the same: bluish, deep and sun-bleached greens, a few pale larch-like crowns
-            vec3 tint = mix(vec3(0.78, 0.9, 0.92), vec3(1.18, 1.1, 0.9), vVar);
-            tint = mix(tint, vec3(1.45, 1.35, 0.85), step(0.93, vVar) * 0.7);
-            diffuseColor.rgb *= uPine * tint;
-            if (vColor.r < 0.26 && vBark.y < 0.9 && length(vBark.xz) < 0.021) {      // the trunk: grey-brown bark, furrowed down its length
-              float an = atan(vBark.z, vBark.x) * 2.546, yy = vBark.y * 20.0;       // sixteen ridges round, wandering as they climb
-              float r1 = barkN(vec2(an + 0.5 * barkN(vec2(an, yy * 0.4)), yy * 0.55)), r2 = barkN(vec2(an * 3.0, yy * 3.5));
-              float fu = smoothstep(0.2, 0.75, r1 * 0.65 + r2 * 0.35);
-              diffuseColor.rgb = mix(vec3(0.045, 0.03, 0.02), vec3(0.21, 0.15, 0.105), fu) * (0.75 + 0.5 * vVar);
-            }
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7,0.735,0.79), uSnow * smoothstep(0.55, 0.85, vFN.y) * 0.85);`);
-        // light that has come through and off other crowns: without it the inside of the wood is black at noon
-        sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse *= 2.1;');
-        patchCamFade(sh);   // crowns right at the lens dissolve (camfade.js)
-      };
-      return m;
-    };
-    this.matLo = mat();
-    // closest trees: branch cards with a needle texture (spruce.js)
-    this.matCard = mat();
-    this.matCard.map = spruceTexture();
-    this.matCard.alphaTest = 0.42;
-    this.matCard.alphaToCoverage = true;
-    const baseCompile = this.matCard.onBeforeCompile;
-    this.matCard.onBeforeCompile = (sh, r) => { baseCompile(sh, r); patchCardShader(sh); };
-    this.matCard.customProgramCacheKey = () => 'spruce-cards-cf';
-    this.geoCard = spruceCardGeometry(CROWN_BASE);
-    this.cardDist = CARD_DIST;   // lowered by the adaptive quality in main.js
-    this.geoLo = spruceGeometry(4, 7, false);
-    // past the cards every tree is one lit picture of the same tree (impostor.js)
-    this.geoImp = impostorGeometry(); const pic = bakeImpostor(renderer, this.geoCard, this.matCard.map);
-    this.matImp = impostorMaterial(pic, this.uniforms); this.matImpFar = impostorMaterial(pic, this.uniforms, haze);   // the mainland's trees stand in the mountains' own haze
+    this.woods = new Woods(kinds, renderer, this.uniforms, haze); this.cardDist = CARD_DIST;   // lowered by the adaptive quality in main.js
+    this.fr = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.sp = new THREE.Sphere(); this.count = new Array(kinds.length).fill(0); this.lodR = CARD_DIST * 0.52;
+    const W = this.woods; this.near = kinds.map((k) => { const im = new THREE.InstancedMesh(k.geo, k.mat, NEAR_MAX); im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.name = 'near-' + k.kind.id; scene.add(im); return im; });
 
     const rnd = mulberry32(2024);
     const chunks = new Map();
@@ -167,21 +71,32 @@ export class Forest {
     const blocked = (x, z) => clearSpots.some((s) => (x - s.x) ** 2 + (z - s.z) ** 2 < s.r * s.r);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     this.treeSpots = [];
-    const place = (x, z, h, far, gy = null) => {
-      const y = gy ?? terrain.height(x, z);
-      const w = h * (0.9 + rnd() * 0.25);
-      q.setFromAxisAngle(up, rnd() * Math.PI * 2);
-      sc.set(w, h, w);
-      m4.compose(new THREE.Vector3(x, y - 0.2, z), q, sc);
-      if (far) {
-        // the far ring is only ever seen from inside the valley: a few big angular sectors are plenty
-        const sec = Math.floor(((Math.atan2(x - PLAY_CENTER.x, z - PLAY_CENTER.z) + Math.PI) / (Math.PI * 2)) * FAR_SECTORS) % FAR_SECTORS;
-        const ch = getChunk(1e6 + sec * CHUNK, 0);
-        ch.far.push(m4.clone());
-      } else getChunk(x, z).near.push(m4.clone());
-      this.treeSpots.push({ x, z, h, far });
+    const hash = (x, z, k) => (((Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453) % 1) + 1) % 1;      // choices that must not disturb where everything else stands
+    // what grows here: kinds keep to their own ground and stand in companies
+    const kindAt = (x, z, h) => {
+      const r = hash(x, z, 1), hill = terrain.height(x, z), ld = lakeDist(x, z), edge = 1 - forestDensity(x, z), g = fbm(x * 0.009 + 40, z * 0.009 - 17, 2), g2 = fbm(x * 0.013 - 9, z * 0.013 + 31, 2);
+      if (ld < 1.75 && r < 0.3) return ['birch', 9 + 5 * hash(x, z, 2)];
+      if (hill > 26 && r > 0.12) return [r < 0.3 ? 'pine' : r < 0.55 ? 'firOld' : 'fir', h];
+      if (g > 0.16 && r < 0.82) return ['birch', 9 + 6 * hash(x, z, 2)];
+      if (g < -0.2 && r < 0.75) return [r < 0.45 ? 'beech' : 'oak', 10 + 7 * hash(x, z, 2)];
+      if (g2 > 0.2 && r < 0.7) return ['pine', 15 + 7 * hash(x, z, 2)];
+      if (edge > 0.35 && r < 0.5) return [r < 0.2 ? 'birch' : r < 0.36 ? 'beech' : 'oak', 8 + 6 * hash(x, z, 2)];
+      return [r < 0.32 ? 'firOld' : r < 0.93 ? 'fir' : 'pine', h];
+    };
+    const add = (id, x, y, z, w, h, far, lean = 0.03) => {
+      const e = { x, y: y - 0.2, z, h, w, k: KIND[id] }, a = hash(x, z, 5) * 6.283; q.setFromEuler(new THREE.Euler((hash(x, z, 6) - 0.5) * lean * 2, a, (hash(x, z, 7) - 0.5) * lean * 2)); sc.set(w, h, w); e.m = m4.compose(new THREE.Vector3(x, e.y, z), q, sc).clone();
+      if (far) getChunk(1e6 + far.sec * CHUNK, 0).far.push(e); else getChunk(x, z).near.push(e); return e;
+    };
+    const place = (x, z, h, far, gy = null, id = null) => {
+      const y = gy ?? terrain.height(x, z); rnd(); rnd();
+      if (!id) [id, h] = far ? [hash(x, z, 1) < 0.62 * smoothstep(0.52, 0.72, fbm(x * 0.0065 + 40, z * 0.0065, 2)) * (1 - smoothstep(48, 95, y)) ? ['birch', 'beech', 'oak'][Math.floor(hash(x, z, 3) * 3)] : hash(x, z, 4) < 0.4 ? 'firOld' : 'fir', h] : kindAt(x, z, h);
+      if (!far && id.startsWith('fir')) h *= 0.62 + 0.62 * Math.pow(hash(x, z, 8), 0.8);        // saplings, elders and everything between
+      const w = h * (0.86 + 0.3 * hash(x, z, 9)) * (id === 'poplar' ? 0.9 : 1);
+      // the far ring is only ever seen from inside the valley: a few big angular sectors are plenty
+      const sec = Math.floor(((Math.atan2(x - PLAY_CENTER.x, z - PLAY_CENTER.z) + Math.PI) / (Math.PI * 2)) * FAR_SECTORS) % FAR_SECTORS; add(id, x, y, z, w, h, far && { sec });
+      this.treeSpots.push({ x, z, h, far, kind: id });
       const r = Math.hypot(x - PLAY_CENTER.x, z - PLAY_CENTER.z);
-      if (!far && r < 420) { const c = colliders.addCircle(x, z, 0.022 * w + 0.15, 'tree'); c.h = h; c.w = w; }
+      if (!far && r < 420) { const c = colliders.addCircle(x, z, 0.018 * w + 0.14, 'tree'); c.h = h; c.w = w; c.broad = BROAD.has(id); }
     };
     // near forest: jittered grid
     const S = 7.2;
@@ -206,9 +121,13 @@ export class Forest {
       const x = PLAY_CENTER.x + Math.cos(a) * rr, z = PLAY_CENTER.z + Math.sin(a) * rr;
       if (lakeDist(x, z) < 1.18 || terrain.pathDistAt(x, z) < 4 || blocked(x, z) || forestDensity(x, z) > 0.2) continue;
       const n = 1 + Math.floor(rnd() * rnd() * 3);
-      for (let i = 0; i < n; i++) place(x + (rnd() - 0.5) * 7, z + (rnd() - 0.5) * 7, 9 + rnd() * 9, false);
+      for (let i = 0; i < n; i++) place(x + (rnd() - 0.5) * 7, z + (rnd() - 0.5) * 7, 9 + rnd() * 9, false, null, [['oak', 'birch', 'beech', 'fir', 'oak', 'pine'][lone % 6]][0]);
       lone++;
     }
+    // willows along the lake, wherever the bank is free
+    for (let i = 0, a = 0.4; i < 11; i++, a += 0.571) { for (let t = 0; t < 5; t++) { const e = a + t * 0.09, k = 1.17, x = LAKE.x + Math.cos(e) * LAKE.rx * k, z = LAKE.z + Math.sin(e) * LAKE.rz * k; if (terrain.pathDistAt(x, z) < 4.5 || blocked(x, z) || lakeDist(x, z) < 1.12) continue; place(x, z, 8 + 3.5 * hash(x, z, 2), false, null, 'willow'); break; } }
+    // a row of poplars on the way to the lantern works
+    for (let i = 0; i < 9; i++) { const x = FACTORY.x - 34 - i * 9.5, z = FACTORY.z + 25 + 2.5 * Math.sin(i * 1.3); if (lakeDist(x, z) < 1.2 || terrain.pathDistAt(x, z) < 2.6 || blocked(x, z)) continue; place(x, z, 15 + 4 * hash(x, z, 2), false, null, 'poplar'); }
     // far ring on the foothills
     const S2 = 13;
     for (let gx = -1950; gx <= 1950; gx += S2) for (let gz = -1950; gz <= 1950; gz += S2) {
@@ -222,24 +141,19 @@ export class Forest {
       place(x, z, 18 + rnd() * 14, true, mh);
     }
 
+    // ---- undergrowth: hazel and thickets along the edge of the wood, and seedling firs inside it
+    for (let i = 0; i < 1500; i++) {
+      const a = hash(i, 1, 11) * Math.PI * 2, rr = 50 + hash(i, 2, 11) * 390, x = PLAY_CENTER.x + Math.cos(a) * rr, z = PLAY_CENTER.z + Math.sin(a) * rr, d = forestDensity(x, z);
+      if (d < 0.12 || terrain.pathDistAt(x, z) < 2.6 || blocked(x, z) || lakeDist(x, z) < 1.12) continue;
+      const r = hash(x, z, 12), id = d > 0.85 ? 'fir' : r < 0.45 ? 'hazel' : r < 0.85 ? 'thicket' : 'fir', h = id === 'fir' ? 1.2 + 2.6 * r : id === 'hazel' ? 2.2 + 1.8 * hash(x, z, 13) : 1.1 + 1.3 * hash(x, z, 13); add(id, x, terrain.height(x, z) + 0.12, z, h * (0.95 + 0.3 * hash(x, z, 14)), h, null, 0.08);
+    }
+
     this.chunks = [];
     for (const c of chunks.values()) {
-      const make = (geo, material, list, shadow) => {
-        if (!list.length) return null;
-        const im = new THREE.InstancedMesh(geo, material, list.length);
-        list.forEach((m, i) => im.setMatrixAt(i, m));
-        im.instanceMatrix.needsUpdate = true;
-        im.computeBoundingSphere();
-        im.castShadow = shadow; im.receiveShadow = material !== this.matImp && material !== this.matImpFar;
-        scene.add(im);
-        return im;
-      };
-      c.card = make(this.geoCard, this.matCard, c.near, false);
-      c.lo = make(this.geoImp, this.matImp, c.near, false);
-      c.farMesh = make(this.geoImp, this.matImpFar, c.far, false);
-      // shadows come from a low-detail stand-in that only the sun's shadow camera sees (layer 1)
-      c.shadow = make(this.geoLo, this.matLo, c.near, true);
-      if (c.shadow) c.shadow.layers.set(1);
+      const list = c.near.length ? c.near : c.far; if (!list.length) continue; const far = !c.near.length;
+      const make = (geo, material, share) => { const im = new THREE.InstancedMesh(geo, material, list.length); if (share) { im.instanceMatrix = share.instanceMatrix; im.instanceColor = share.instanceColor; } else { const col = new Float32Array(list.length * 3); list.forEach((e, i) => { im.setMatrixAt(i, e.m); col[i * 3] = e.k; }); im.instanceColor = new THREE.InstancedBufferAttribute(col, 3); } im.computeBoundingSphere(); im.boundingSphere.radius += 14; im.receiveShadow = !far; scene.add(im); return im; };
+      c.pic = make(W.card, far ? W.picFar : W.pic); c.isFar = far;
+      if (!far) { c.shadow = make(W.shadowGeo, W.shadowMat, c.pic); c.shadow.customDepthMaterial = W.shadowMat; c.shadow.castShadow = true; c.shadow.receiveShadow = false; c.shadow.layers.set(1); }     // only the sun sees these (layer 1)
       this.chunks.push(c);
     }
 
@@ -280,29 +194,6 @@ export class Forest {
       im.computeBoundingSphere(); im.castShadow = true; im.receiveShadow = true;
       scene.add(im); return im;
     });
-
-    // ---- undergrowth bushes along forest edges
-    const bushGeo = new THREE.IcosahedronGeometry(1, 1);
-    const bp = bushGeo.attributes.position;
-    for (let i = 0; i < bp.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(bp, i); v.multiplyScalar(1 + 0.25 * noise2(v.x * 2, v.z * 2 + v.y)); v.y = Math.max(v.y * 0.7, -0.2); bp.setXYZ(i, v.x, v.y, v.z); }
-    bushGeo.computeVertexNormals();
-    this.bushMat = new THREE.MeshStandardMaterial({ color: '#2f4a26', roughness: 0.95 });
-    const bushes = [];
-    for (let i = 0; i < 1400; i++) {
-      const a = rnd() * Math.PI * 2, rr = 60 + rnd() * 380;
-      const x = PLAY_CENTER.x + Math.cos(a) * rr, z = PLAY_CENTER.z + Math.sin(a) * rr;
-      const d = forestDensity(x, z);
-      if (d < 0.15 || d > 0.9 || rnd() > 0.7) continue;
-      if (terrain.pathDistAt(x, z) < 2 || blocked(x, z) || lakeDist(x, z) < 1.1) continue;
-      const s = 0.5 + rnd() * 0.9;
-      m4.compose(new THREE.Vector3(x, terrain.height(x, z), z), q.setFromAxisAngle(up, rnd() * 6), new THREE.Vector3(s * 1.4, s, s * 1.3));
-      bushes.push(m4.clone());
-    }
-    const bim = new THREE.InstancedMesh(bushGeo, this.bushMat, bushes.length);
-    bushes.forEach((m, j) => bim.setMatrixAt(j, m));
-    bim.computeBoundingSphere(); bim.castShadow = true; bim.receiveShadow = true;
-    this.bushes = bim;
-    scene.add(bim);
   }
 
   update(env, camera) {
@@ -310,23 +201,24 @@ export class Forest {
     this.uniforms.uWind.value = env.wind;
     this.uniforms.uSnow.value = env.snowCover;
     this.uniforms.uPine.value.copy(env.seasonCols.pine).multiplyScalar(2.2); this.uniforms.uPine.value.b *= 0.62; this.uniforms.uPine.value.r *= 1.15;
-    this.bushMat.color.copy(env.seasonCols.pine).lerp(env.seasonCols.grassA, 0.5);
-    const cx = camera.position.x, cz = camera.position.z;
+    this.woods.update(env);
+    const cx = camera.position.x, cz = camera.position.z, R = this.cardDist * 0.52, R2 = (R + 7.5) ** 2; lodU.uLodR.value = this.lodR = R;
+    camera.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const n = this.count.fill(0), sp = this.sp;
     for (const c of this.chunks) {
       const d = Math.hypot(c.center.x - cx, c.center.z - cz);
-      const close = d < this.cardDist;
-      c.close_ = close;
-      if (c.card) c.card.visible = close;
-      if (c.lo) c.lo.visible = !close;
-      if (c.shadow) c.shadow.visible = d < 260;
+      if (c.shadow) c.shadow.visible = d < 345;
+      if (c.isFar || d > R + 95) continue;
+      for (const e of c.near) { const dx = e.x - cx, dz = e.z - cz; if (dx * dx + dz * dz > R2 || n[e.k] >= NEAR_MAX) continue; sp.center.set(e.x, e.y + e.h * 0.55, e.z); sp.radius = e.h * 0.72; if (!this.fr.intersectsSphere(sp)) continue; e.m.toArray(this.near[e.k].instanceMatrix.array, n[e.k]++ * 16); }
     }
+    this.near.forEach((im, k) => { im.count = n[k]; im.visible = n[k] > 0; if (n[k]) { im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, n[k] * 16); im.instanceMatrix.needsUpdate = true; } });
   }
   // rocks shown by nature.js as scans just now are left out here
   hideRocks(near, items) {
     const none = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (const it of items) { const r = it.rock; if (r.hid === !!it.near) continue; r.hid = !!it.near; const im = this.rockMeshes[r.list]; im.setMatrixAt(r.n, near(it) ? none : r.m); im.instanceMatrix.needsUpdate = true; }
+    for (const it of items) { const r = it.rock; if (r.list === undefined || r.hid === !!it.near) continue; r.hid = !!it.near; const im = this.rockMeshes[r.list]; im.setMatrixAt(r.n, near(it) ? none : r.m); im.instanceMatrix.needsUpdate = true; }
   }
   // the lake only needs the pictures of the trees in its reflection
-  beginReflection() { camFade.uCamFade.value = 0; for (const c of this.chunks) if (c.close_) { if (c.card) c.card.visible = false; if (c.lo) c.lo.visible = true; } }
-  endReflection() { camFade.uCamFade.value = 1; for (const c of this.chunks) if (c.close_) { if (c.card) c.card.visible = true; if (c.lo) c.lo.visible = false; } }
+  beginReflection() { camFade.uCamFade.value = 0; lodU.uLodR.value = -100; for (const m of this.near) m.visible = false; }
+  endReflection() { camFade.uCamFade.value = 1; lodU.uLodR.value = this.lodR; for (const m of this.near) m.visible = m.count > 0; }
 }

@@ -18,22 +18,28 @@ export function canopyTextures() {
   };
   const rnd = mulberry32(3);
   // blossoms: lots of little 5-petal flowers; red channel = brightness, green = centre
-  const petals = make((g) => {
-    g.clearRect(0, 0, 256, 256);
-    for (let i = 0; i < 150; i++) {
-      const r = Math.hypot(rnd() - 0.5, rnd() - 0.5);
-      const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 105;
-      const x = 128 + Math.cos(a) * rr, y = 128 + Math.sin(a) * rr;
-      const s = 5 + rnd() * 7 * (1 - rr / 160);
-      const b = Math.floor(150 + rnd() * 105);
-      g.fillStyle = `rgba(${b},40,0,1)`;
+  const petals = (() => {
+    const N = 1024, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); g.clearRect(0, 0, N, N);
+    // a flower seen from anywhere: five notched petals, paler to the rim, a deep eye and a spray of stamens; turned ones are squashed
+    const flower = (x, y, s, tilt, az, b) => {
+      g.save(); g.translate(x, y); g.rotate(az); g.scale(1, tilt); const r0 = rnd() * 6.28;
       for (let p = 0; p < 5; p++) {
-        const pa = (p / 5) * Math.PI * 2 + r;
-        g.beginPath(); g.ellipse(x + Math.cos(pa) * s * 0.55, y + Math.sin(pa) * s * 0.55, s * 0.55, s * 0.38, pa, 0, Math.PI * 2); g.fill();
+        g.save(); g.rotate(r0 + p * 1.2566); const k = b * (0.86 + rnd() * 0.22), gr = g.createRadialGradient(0, 0, s * 0.08, 0, 0, s); gr.addColorStop(0, `rgb(${Math.floor(46 * k)},30,0)`); gr.addColorStop(0.3, `rgb(${Math.floor(140 * k)},14,0)`); gr.addColorStop(0.75, `rgb(${Math.floor(214 * k)},6,0)`); gr.addColorStop(1, `rgb(${Math.min(255, Math.floor(248 * k))},4,0)`);
+        g.fillStyle = gr; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(s * 0.3, -s * 0.52, s * 0.86, -s * 0.5, s * 0.97, -s * 0.1); g.lineTo(s * 0.86, 0); g.lineTo(s * 0.97, s * 0.1); g.bezierCurveTo(s * 0.86, s * 0.5, s * 0.3, s * 0.52, 0, 0); g.fill();
+        g.strokeStyle = `rgba(${Math.floor(110 * k)},8,0,0.5)`; g.lineWidth = 1; g.stroke(); g.restore();
       }
-      g.fillStyle = 'rgba(80,255,0,1)'; g.beginPath(); g.arc(x, y, s * 0.22, 0, Math.PI * 2); g.fill();
+      g.lineWidth = 1.1; for (let q = 0; q < 9; q++) { const a = rnd() * 6.28, l = s * (0.25 + rnd() * 0.22), X = Math.cos(a) * l, Y = Math.sin(a) * l; g.strokeStyle = 'rgba(190,120,0,0.8)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(X, Y); g.stroke(); g.fillStyle = 'rgb(120,255,0)'; g.beginPath(); g.arc(X, Y, 1.7, 0, 6.29); g.fill(); }
+      g.restore();
+    };
+    const spots = [];
+    for (let t = 0; t < 10; t++) {                       // thin dark twigs, flowers in bunches along them
+      let x = N / 2 + (rnd() - 0.5) * 120, y = N / 2 + (rnd() - 0.5) * 120, a = (t / 10) * 6.283 + rnd() * 0.5; g.strokeStyle = 'rgb(8,40,0)'; g.lineCap = 'round';
+      for (let i = 0; i < 15; i++) { const X = x + Math.cos(a) * 29, Y = y + Math.sin(a) * 29; if (Math.hypot(X - N / 2, Y - N / 2) > N * 0.44) break; g.lineWidth = 5.5 - i * 0.3; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); x = X; y = Y; a += (rnd() - 0.5) * 0.6; if (i > 0) for (let q = 0; q < 3 + rnd() * 3; q++) spots.push([x + (rnd() - 0.5) * 78, y + (rnd() - 0.5) * 78]); }
     }
-  });
+    for (let i = 0; i < 26; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * N * 0.4; spots.push([N / 2 + Math.cos(a) * r, N / 2 + Math.sin(a) * r]); }
+    spots.forEach(([x, y], i) => { const k = i / spots.length; flower(x, y, 19 + rnd() * 9, 0.45 + rnd() * 0.55, rnd() * 6.28, 0.55 + 0.45 * k + rnd() * 0.08); });
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return t;
+  })();
   // leaves: twigs of alternate, pointed leaves. Red = leaf brightness (picks between the two
   // season leaf colours), green = shading (darker at the leaf base, the midrib lighter, edges
   // darker), alpha = cut-out. Gaps between twigs let the sky through so crowns don't read as blobs.
@@ -104,7 +110,8 @@ export const treeUniforms = {
 
 function barkMaterial() {
   const tex = canopyTextures();
-  const m = new THREE.MeshStandardMaterial({ map: tex.bark, vertexColors: true, roughness: 0.95 });
+  if (!tex.scan) { tex.scan = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/trees/bark_oak.webp'); tex.scan.colorSpace = THREE.SRGBColorSpace; tex.scan.wrapS = tex.scan.wrapT = THREE.RepeatWrapping; tex.scan.anisotropy = 8; }
+  const m = new THREE.MeshStandardMaterial({ map: tex.scan, bumpMap: tex.scan, bumpScale: 2.2, vertexColors: true, roughness: 0.95 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, treeUniforms);
     sh.uniforms.uShake = m.userData.uShake;
@@ -117,7 +124,7 @@ function barkMaterial() {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWN = normalize(mat3(modelMatrix) * objectNormal);');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uSnow; varying vec3 vWN;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
+      .replace('#include <color_fragment>', `diffuseColor.rgb *= vColor.rgb * 2.6 + 0.02; diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.75);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92,0.94,0.97), uSnow * smoothstep(0.35, 0.8, vWN.y));`);
   };
   m.userData.uShake = { value: 0 };
@@ -138,7 +145,7 @@ function canopyMaterial(kind = 'blossom') {
     sh.uniforms.uTint = m.userData.uTint;
     sh.uniforms.tLeaves = { value: tex.leaves };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uWind, uShake, uBare; attribute float aPhase; varying float vPhase;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uWind, uShake, uBare; attribute float aPhase, aDeep; varying float vPhase, vDeep;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float ph = aPhase * 6.2831;
         vec3 sway = vec3(sin(uTime * 1.7 + ph), sin(uTime * 2.3 + ph * 1.3) * 0.5, cos(uTime * 1.3 + ph)) * (0.06 + 0.14 * uWind);
@@ -147,29 +154,38 @@ function canopyMaterial(kind = 'blossom') {
         transformed += sway * (0.6 + hgt);
         transformed.x += sin(uTime * 0.9 + transformed.x * 0.15) * 0.02 * uWind * max(transformed.y - 2.0, 0.0);
         transformed *= 1.0 - uBare;
-        vPhase = aPhase;`);
+        vPhase = aPhase; vDeep = aDeep;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uLeafA, uLeafB, uTint, uLift, uSunV, uSunC; uniform float uLeafy, uSnow; uniform sampler2D tLeaves; varying float vPhase;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uLeafA, uLeafB, uTint, uLift, uSunV, uSunC; uniform float uLeafy, uSnow; uniform sampler2D tLeaves; varying float vPhase, vDeep;')
       .replace('#include <map_fragment>', `
         vec4 tp = texture2D(map, vMapUv);
         vec4 tl = texture2D(tLeaves, vMapUv);
         float alphaC = mix(tp.a, tl.a, uLeafy);
         float bright = mix(tp.r, tl.r, uLeafy);
         vec3 c = mix(uLeafA, uLeafB, bright) * uTint;
-        c *= 0.82 + 0.3 * vPhase;
+        c *= 0.82 + 0.3 * vPhase; 
         c *= mix(1.0, 0.5 + 0.55 * tl.g, uLeafy);     // leaf shading baked in the green channel
-        c = mix(c, vec3(1.0, 0.92, 0.6), tp.g * (1.0 - uLeafy) * 0.6);
+        float bl = 1.0 - uLeafy, lum = smoothstep(0.16, 0.94, tp.r);
+        // a petal: rose at the heart, nearly white at the rim, each flower a little apart from its neighbour
+        c = mix(c, mix(uLeafA * vec3(0.92, 0.62, 0.68), mix(uLeafB, vec3(1.0, 0.94, 0.94), 0.45), pow(lum, 1.25)) * (0.42 + 0.62 * lum) * (0.86 + 0.24 * vPhase) * uTint, bl);
+        c *= mix(mix(vec3(0.36, 0.40, 0.46), vec3(0.62, 0.45, 0.48), bl), vec3(1.0), vDeep);      // the inside of a crown is dim, and coloured by its own light
+        c = mix(c, vec3(1.0, 0.8, 0.42), tp.g * bl * 0.7); c = mix(c, vec3(0.13, 0.07, 0.055), bl * smoothstep(0.16, 0.03, tp.r) * (1.0 - tp.g));
         c = mix(c, vec3(0.95,0.97,1.0), uSnow * 0.5);
         diffuseColor.rgb *= c;
         // keep crowns full in the distance: mip averaging would otherwise thin the cut-out
-        vec2 tsz = vMapUv * 384.0;
+        vec2 tsz = vMapUv * mix(1024.0, 384.0, uLeafy);
         float mip = max(0.0, 0.5 * log2(max(dot(dFdx(tsz), dFdx(tsz)), dot(dFdy(tsz), dFdy(tsz)))));
-        diffuseColor.a *= alphaC * (1.0 + mip * 0.25);`)
+        diffuseColor.a *= alphaC * (1.0 + mip * mix(0.13, 0.25, uLeafy));
+        { vec3 gq = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); diffuseColor.a *= smoothstep(0.16, 0.46, abs(dot(gq, normalize(vViewPosition)))); }     // a card seen on its edge is not there`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { // relief: each flower catches the light by itself, each spray leans its own way
+          vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), cg = normalize(cross(sx, sy)), N0 = normalize(mix(normal, cg, 0.38)), R1 = cross(sy, N0), R2 = cross(N0, sx); float dt = dot(sx, R1); vec2 dB = vec2(dFdx(bright), dFdy(bright)) * 0.022;
+          normal = normalize(abs(dt) * N0 - sign(dt) * (dB.x * R1 + dB.y * R2)); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // petals are thin: light leaks through them, so the shaded side of a canopy never goes dead
         vec3 viewSun = normalize((viewMatrix * vec4(uSunV, 0.0)).xyz);
-        float thru = pow(max(dot(normalize(vViewPosition), viewSun), 0.0), 4.0);
-        totalEmissiveRadiance += diffuseColor.rgb * (uLift * (0.75 + 0.5 * vPhase) + uSunC * thru * 0.22);`);
+        float thru = pow(max(dot(-normalize(vViewPosition), viewSun), 0.0), 3.0) * (0.35 + 0.65 * vDeep);      // the sun behind the tree, seen through it
+        totalEmissiveRadiance += diffuseColor.rgb * (uLift * mix(vec3(0.98, 0.66, 0.60), vec3(0.9), uLeafy) * (0.75 + 0.5 * vPhase) + uSunC * mix(vec3(1.0, 0.8, 0.78), vec3(1.0), uLeafy) * (thru + 0.10) * mix(0.85, 0.22, uLeafy));`);
   };
   return m;
 }
@@ -280,7 +296,7 @@ function tubeGeometry(branches, colorFn) {
 
 function canopyGeometry(tree, center) {
   const { tips, rnd, opts } = tree;
-  const pos = [], nor = [], uv = [], ph = [], idx = [];
+  const pos = [], nor = [], uv = [], ph = [], dp = [], idx = []; let R = 0; for (const t of tips) R = Math.max(R, t.p.distanceTo(center));
   const tmp = new V3(), q = new THREE.Quaternion(), e = new THREE.Euler();
   const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
   for (const tip of tips) {
@@ -293,10 +309,10 @@ function canopyGeometry(tree, center) {
       const outward = tmp.subVectors(cp, center).normalize();
       const nrm = outward.clone().multiplyScalar(0.75).add(new V3(0, 0.45, 0)).normalize();
       const base = pos.length / 3;
-      const phase = rnd();
+      const phase = rnd(), dd = Math.min(1, cp.distanceTo(center) / (R * 0.95 + 0.01)), s0 = Math.max(0, Math.min(1, (dd - 0.3) / 0.62)), deep = Math.min(1, 0.12 + 0.88 * s0 * s0 * (3 - 2 * s0)) * (0.8 + 0.2 * Math.max(-1, Math.min(1, (cp.y - center.y) / (R * 0.6 + 0.01))));
       for (const [x, y] of corners) {
         const v = new V3(x * s, y * s, 0).applyQuaternion(q).add(cp);
-        pos.push(v.x, v.y, v.z); nor.push(nrm.x, nrm.y, nrm.z); uv.push(x + 0.5, y + 0.5); ph.push(phase);
+        pos.push(v.x, v.y, v.z); nor.push(nrm.x, nrm.y, nrm.z); uv.push(x + 0.5, y + 0.5); ph.push(phase); dp.push(deep);
       }
       idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
@@ -305,7 +321,7 @@ function canopyGeometry(tree, center) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute('aPhase', new THREE.Float32BufferAttribute(ph, 1));
+  g.setAttribute('aPhase', new THREE.Float32BufferAttribute(ph, 1)); g.setAttribute('aDeep', new THREE.Float32BufferAttribute(dp, 1));
   g.setIndex(idx);
   return g;
 }

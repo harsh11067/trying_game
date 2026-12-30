@@ -35,6 +35,32 @@ export const CLIP_META = {
   catwalkStop: { root: true }, catwalkTurn: { root: true, rootYaw: true },
 };
 
+// How he is lit beyond the scene's own lights: black leather and wool take almost none of it, so he would be a hole in the
+// picture. The cloth is worn and dusty, a thin edge of sky runs round him, the sun or the moon behind him draws his outline,
+// and in winter snow lies on his hat and shoulders. main.js keeps the uniforms (updateLighting).
+export const heroU = { uRimSky: { value: new THREE.Color(0, 0, 0) }, uRimKey: { value: new THREE.Color(0, 0, 0) }, uRimDir: { value: new THREE.Vector3(0, 1, 0) }, uSnowH: { value: 0 } };
+function heroMaterial(m, k) {
+  const cloth = /cuir|vestes|haut/i.test(m.name), uK = { value: k };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, heroU, { uHK: uK });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHero; uniform float uHK;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHero = position * uHK;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vHero; uniform vec3 uRimSky, uRimKey, uRimDir; uniform float uSnowH;
+        float hh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+        float hn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(hh(i), hh(i + vec3(1,0,0)), f.x), mix(hh(i + vec3(0,1,0)), hh(i + vec3(1,1,0)), f.x), f.y), mix(mix(hh(i + vec3(0,0,1)), hh(i + vec3(1,0,1)), f.x), mix(hh(i + vec3(0,1,1)), hh(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        ${cloth ? `{ float wear = 0.55 + 0.6 * hn(vHero * 9.0) + 0.25 * hn(vHero * 41.0); diffuseColor.rgb = mix(diffuseColor.rgb, pow(max(diffuseColor.rgb, 0.0), vec3(0.74)) * vec3(1.02, 0.94, 0.85), 0.85) + vec3(0.021, 0.017, 0.013) * wear; }` : ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 heroN = inverseTransformDirection(normal, viewMatrix), heroV = inverseTransformDirection(normalize(vViewPosition), viewMatrix);
+        float heroS = uSnowH * smoothstep(0.42, 0.86, heroN.y + 0.34 * (hn(vHero * 24.0) - 0.5) + 0.2 * (hn(vHero * 90.0) - 0.5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.86, 0.92), heroS); roughnessFactor = mix(roughnessFactor, 0.92, heroS);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float fr = pow(1.0 - clamp(dot(heroN, heroV), 0.0, 1.0), 2.4), to = smoothstep(-0.25, 0.95, dot(-heroV, uRimDir));
+          totalEmissiveRadiance += (0.16 + diffuseColor.rgb) * fr * (uRimSky * (0.45 + 0.55 * heroN.y) + uRimKey * to * smoothstep(-0.55, 0.6, dot(heroN, uRimDir))); }`);
+  };
+  m.customProgramCacheKey = () => 'hero' + cloth;
+}
+
 export class CharacterRig {
   // url: the rigged GLB; opts.look: a GLB whose materials (by name) dress it; opts.player: for root motion
   constructor(scene, loader, wanderer, url, opts = {}) {
@@ -55,7 +81,7 @@ export class CharacterRig {
           // hair and beard cards: alpha-tested, two-sided; leather and cloth are not metal
           if (/moustache|beard|hair/i.test(m.name)) { m.alphaTest = 0.35; m.transparent = false; m.side = THREE.DoubleSide; m.alphaToCoverage = true; }
           if (m.metalnessMap || m.metalness > 0.5) m.metalness = Math.min(m.metalness, 0.25);
-          m.envMapIntensity = 0.8;
+          m.envMapIntensity = 1; o.geometry.computeBoundingBox(); const bs = o.geometry.boundingBox.getSize(new THREE.Vector3()); heroMaterial(m, 1.83 / Math.max(bs.x, bs.y, bs.z));
         }
         o.material = Array.isArray(o.material) ? ms : ms[0];
       });
@@ -234,7 +260,24 @@ export class CharacterRig {
       this.model.updateMatrixWorld(true);
       if (this.name === 'run') this._openLegs(0.085 * k);
     }
+    if (this.reach) this._reach(dt);
     this._holders();
+  }
+
+  // hands to where they are wanted: reach = { R: {p: world point, w: 0..1, pole: world direction for the elbow, curl}, L: … }
+  // (after everything else has posed him: a two-bone arm bent to the point, the fingers closed round what is there)
+  _reach() {
+    const b = this.rt.bones, S = this._r1 ||= new V(), E = this._r2 ||= new V(), H = this._r3 ||= new V(), T = this._r4 ||= new V(), n = this._r5 ||= new V(), e = this._r6 ||= new V(), q = this._rq ||= new Q(), pw = this._rp ||= new Q(), bw = this._rb ||= new Q();
+    const swing = (bone, from, to, k) => { q.setFromUnitVectors(from.normalize(), to.normalize()); if (k < 1) q.slerp(this._rid ||= new Q(), 1 - k); bone.parent.getWorldQuaternion(pw); bone.getWorldQuaternion(bw); bone.quaternion.copy(pw.invert().multiply(q.multiply(bw))); bone.updateWorldMatrix(false, true); };
+    for (const s of ['R', 'L']) {
+      const r = this.reach[s]; if (!r || !(r.w > 0.001)) continue;
+      const up = b['sh' + s], fore = b['elbow' + s], hand = b['hand' + s]; up.getWorldPosition(S); fore.getWorldPosition(E); hand.getWorldPosition(H);
+      const l1 = S.distanceTo(E), l2 = E.distanceTo(H); T.copy(r.p).sub(S); const d = Math.min(T.length(), (l1 + l2) * 0.995), dir = (this._r7 ||= new V()).copy(T).normalize(), a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+      n.copy(r.pole).addScaledVector(dir, -r.pole.dot(dir)).normalize(); e.copy(dir).multiplyScalar(a).addScaledVector(n, h);
+      swing(up, E.sub(S), e.clone(), r.w); fore.getWorldPosition(E); hand.getWorldPosition(H); swing(fore, H.sub(E), T.copy(S).addScaledVector(dir, d).sub(E), r.w);
+      if (r.hand) { hand.getWorldQuaternion(bw); hand.parent.getWorldQuaternion(pw); q.copy(bw).slerp(r.hand, r.w); hand.quaternion.copy(pw.invert().multiply(q)); hand.updateWorldMatrix(false, true); }
+      if (r.curl) hand.traverse((o) => { if (o.isBone && o !== hand) o.quaternion.multiply(q.setFromAxisAngle(this._rx ||= new V(1, 0, 0), r.curl * r.w)); });
+    }
   }
 
   // the Mixamo run puts one foot straight in front of the other: turn each thigh out a little about his own forward

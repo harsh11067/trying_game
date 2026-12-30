@@ -1,6 +1,7 @@
+import { trackU, GLSL_TRACKS, GLSL_SNOW, GLSL_SNOWLIGHT } from '../render/ground.js';
 import * as THREE from 'three';
-import { heightAt, lakeDist, forestDensity, PATH_SAMPLES, PLAY_CENTER, TREEHOUSE, CABINS, FACTORY, factoryYardDist, coastDist, cliffAt, bearingOf, MOUNT, LIGHTHOUSE, KHATA, khataBareDist, LAKE_TABLE, lighthouseBareDist, CEDAR_WOOD } from './layout.js';
-import { GLSL_NOISE, clamp, smoothstep, fbm } from '../core/noise.js';
+import { OLD_ROAD, ISLE, heightAt, lakeDist, forestDensity, PATH_SAMPLES, PLAY_CENTER, TREEHOUSE, CABINS, FACTORY, factoryYardDist, coastDist, cliffAt, bearingOf, MOUNT, LIGHTHOUSE, KHATA, khataBareDist, LAKE_TABLE, lighthouseBareDist, CEDAR_WOOD } from './layout.js';
+import { noise2, GLSL_NOISE, clamp, smoothstep, fbm } from '../core/noise.js';
 import { layerUniforms, GLSL_LAYERS } from './layers.js';
 import { GROUND_AVG, LITTER_AVG, MOSS_AVG } from './grassatlas.js';
 
@@ -37,6 +38,12 @@ function bakeGroundMap() {
         }
       }
     }
+  }
+  // the old meadow road: nobody has kept it, and the grass has come back between the stones
+  for (let k = Math.floor((OLD_ROAD.x0 - 3 - MAP_ORIGIN.x) / cell); k <= Math.ceil((OLD_ROAD.x1 + 3 - MAP_ORIGIN.x) / cell); k++) for (let j = Math.floor((-30 - MAP_ORIGIN.z) / cell); j <= Math.ceil((12 - MAP_ORIGIN.z) / cell); j++) {
+    const idx = j * N + k, x = MAP_ORIGIN.x + (k + 0.5) * cell, z = MAP_ORIGIN.z + (j + 0.5) * cell, d = pathD[idx]; if (d > 4) continue;
+    const e = Math.min(1, Math.max(0, (x - OLD_ROAD.x0) / 7), Math.max(0, (OLD_ROAD.x1 - x) / 7));
+    pathD[idx] = d + e * (0.12 + 0.75 * Math.max(0, noise2(x * 0.42, z * 0.42) + 0.1) + 0.5 * Math.max(0, noise2(x * 1.1 + 9, z * 1.1)));
   }
   // the lantern works' gravel yard counts as path: bare ground, no tall grass
   {
@@ -104,6 +111,7 @@ function bakeGroundMap() {
           shore = Math.max(shore, (1 - smoothstep(0.25, 0.6, k)) * (1 - smoothstep(24, 34, cd + wob)));
         }
       }
+      if (ld < 1) shore *= smoothstep(2.9, 4.2, Math.hypot(x - ISLE.x, z - ISLE.z));      // the islet's crown is turf
       data[i * 4 + 3] = shore * 255;
       // grass zone (blue): 0 grazed lawn · 0.5 meadow · 1 tall wild grass with seed plumes
       let pasture = 0;
@@ -113,6 +121,7 @@ function bakeGroundMap() {
       pasture = Math.max(pasture, 1 - smoothstep(9, 12, Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z)));
       pasture = Math.max(pasture, 1 - smoothstep(13, 20, Math.hypot(x - KHATA.x - 2, z - KHATA.z - 3)));
       pasture = Math.max(pasture, 1 - smoothstep(7, 12, Math.hypot(x - LAKE_TABLE.x - 2, z - LAKE_TABLE.z)));
+      pasture = Math.max(pasture, 1 - smoothstep(6, 9, Math.hypot(x - ISLE.x, z - ISLE.z)));
       const wild = smoothstep(0.5, 0.64, fbm(x * 0.015 + 13.1, z * 0.015 - 31.7, 3) * 0.5 + 0.5)
         * smoothstep(3, 8, pathD[i]) * smoothstep(16, 28, Math.hypot(x - TREEHOUSE.x, z - TREEHOUSE.z)) * (1 - pasture);
       // a fringe of tall grass along the lake, just above the reeds
@@ -202,7 +211,7 @@ export class Terrain {
     };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.uniforms, layerUniforms);
+      Object.assign(sh.uniforms, this.uniforms, layerUniforms, trackU);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec3 vWNorm;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed,1.0)).xyz; vWNorm = normalize(mat3(modelMatrix) * objectNormal);');
@@ -213,7 +222,7 @@ export class Terrain {
           uniform vec3 uGrassA, uGrassB; uniform float uSnow, uWet, uAutumn, uTime;
           uniform sampler2D uGrassTex; uniform vec3 uGroundAvg;
           uniform sampler2D uLitter, uMoss; uniform vec3 uLitterAvg, uMossAvg, uCedar;
-          ${GLSL_NOISE}${GLSL_LAYERS} vec3 gN;`)
+          ${GLSL_NOISE}${GLSL_LAYERS}${GLSL_TRACKS}${GLSL_SNOW} vec3 gN; float gThin;`)
         .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(normalize(vWNorm) + gN, 0.0)).xyz);')
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 guv = (vWPos.xz - uMapOrigin) / uMapSize;
@@ -235,6 +244,9 @@ export class Terrain {
           grass = mix(grass * vec3(1.06, 1.08, 0.86), grass, smoothstep(0.15, 0.42, gz));
           grass = mix(grass, grass * vec3(1.1, 0.98, 0.68), smoothstep(0.62, 0.95, gz) * 0.55);
           grass *= 0.88;
+          // where the blades themselves are not drawn, the turf still has tufts, hollows and seams of longer growth
+          float dV = length(vViewPosition), tuf = gvN(vWPos.xz * 2.3), tu2 = gvN(vWPos.xz * 0.62 + 9.0), tuK = smoothstep(9.0, 45.0, dV);
+          grass *= mix(1.0, (0.62 + 0.5 * tuf) * (0.74 + 0.5 * tu2), tuK);
           // forest floor: darker, needles/brown
           // needle litter with mossy patches
           // needle and leaf litter (photo), darker under dense canopy, with moss cushions
@@ -314,16 +326,26 @@ export class Terrain {
             vec3 rk = ra * rb; rock *= mix(vec3(dot(rk, vec3(0.333))), rk, 0.4) * 1.05; gN = mix(gN, (dA + dB * 0.8) * 0.95, rw);
           }
           col = mix(col, rock, rw);
-          // snow
-          float snow = uSnow * smoothstep(0.35, 0.75, vWNorm.y + n2 * 0.15) * (1.0 - gm.a * 0.6);
-          col = mix(col, vec3(0.68,0.715,0.77) * (0.94 + 0.06 * n3), snow); gN *= 1.0 - 0.75 * snow;
+          gN.xz += (vec2(gvN(vWPos.xz * 2.3 + vec2(0.35, 0.0)) - tuf, gvN(vWPos.xz * 2.3 + vec2(0.0, 0.35)) - tuf) * 1.5 + vec2(gvN(vWPos.xz * 0.62 + vec2(9.2, 9.0)) - tu2, gvN(vWPos.xz * 0.62 + vec2(9.0, 9.2)) - tu2) * 1.3) * tuK * (1.0 - max(pw, rw)) * (1.0 - fmask * 0.6);
+          // what has walked here
+          vec4 tk = trkAt(vWPos.xz); vec2 ts = tk.r + tk.g + tk.b > 0.004 ? trkSlope(vWPos.xz) : vec2(0.0);
+          // snow: it settles in the hollows first and lies in drifts, thin and trodden along the lanes
+          vec3 st = snowTilt(vWPos.xz, dV);
+          float snow = smoothstep(1.02 - uSnow * 1.15, 1.24 - uSnow * 1.15, st.y) * smoothstep(0.35, 0.72, vWNorm.y + n2 * 0.12) * (1.0 - gm.a * 0.45) * step(0.004, uSnow);
+          float pack = pw * smoothstep(0.35, 0.75, gvN(vWPos.xz * 1.15) * 0.6 + gvN(vWPos.xz * 4.3) * 0.4); snow *= 1.0 - pack * 0.5;
+          vec3 snC = snowCol(st.y) * mix(vec3(1.0), vec3(0.80, 0.84, 0.90), pw * 0.6);
+          float soft = mix(mix(0.012, 0.022, max(pw, fmask)), 0.038, max(sw1, sw2)) * (1.0 + uWet * 0.6) * (1.0 - rw);
+          col *= 1.0 - (0.42 * tk.r + 0.10 * tk.b) * (1.0 - snow) * (1.0 - rw);
+          col = mix(col, snC, snow); col *= mix(vec3(1.0), vec3(0.56, 0.67, 0.84), snow * clamp(tk.r * 0.9 + tk.b * 0.32, 0.0, 1.0));
+          gN = mix(gN, vec3(st.x, 0.0, st.z) * mix(1.0, 0.5, pw), snow); gN.xz -= ts * mix(soft, 0.10, snow); gThin = 0.4 * smoothstep(0.45, 0.72, st.y);
           // wet
           col *= 1.0 - uWet * 0.28;
           diffuseColor.rgb = col;`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = mix(0.97, 0.45, uWet * 0.8) - snow * 0.1;
+          roughnessFactor = mix(0.97, 0.45, uWet * 0.8 * (1.0 - snow)) - snow * 0.07;
           // wet sand and wet rock shine
-          roughnessFactor = mix(roughnessFactor, 0.32, seaSide * smoothstep(0.9, 0.2, vWPos.y) * step(-0.3, vWPos.y));`);
+          roughnessFactor = mix(roughnessFactor, 0.32, seaSide * smoothstep(0.9, 0.2, vWPos.y) * step(-0.3, vWPos.y) * (1.0 - snow));`)
+        .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + GLSL_SNOWLIGHT.replace('SNOW_K', 'snow').replace('SNOW_THIN', 'gThin').replace(/SNOW_P/g, 'vWPos.xz'));
     };
     this.material = mat;
     this.mesh = new THREE.Mesh(geo, mat);

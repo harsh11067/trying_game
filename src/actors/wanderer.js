@@ -384,7 +384,7 @@ export class Wanderer {
       bodyRotZ = moving ? THREE.MathUtils.clamp(-this.turn * 0.05 * amp * (1 + run), -0.14, 0.14) : 0;
       const lean = 0.04 * amp + run * 0.16 + THREE.MathUtils.clamp(this.accel * 0.03, -0.08, 0.12);
       // ---- arms: counter-swing to the legs with a little lag; elbows fold more swinging forward / running
-      const fo = !moving && this.modeT > 2.5 ? this.updateFidget(dt) : null;
+      const fo = !moving && this.modeT > 2.5 && !this.composed ? this.updateFidget(dt) : null;
       for (const a of A) {
         const sa = Math.cos(ph - 0.15 + (a.s > 0 ? 0 : Math.PI)) * (0.3 + run * 0.45) * amp;
         // standing, the arms hang loose and clear of the coat (a little out from the sides, elbows soft,

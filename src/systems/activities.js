@@ -91,7 +91,7 @@ export class Activities {
   }
   renderJournal() {
     const j = this.journal;
-    const parts = [];
+    const parts = [], thread = this.app.story?.journalLine(); if (thread) parts.push(thread);
     if (j.fish.length) parts.push(`<b>${j.fish.length}</b> fish${j.best ? ` · best ${j.best.name.toLowerCase()} ${j.best.size} cm` : ''}`);
     const fr = j.fruit || (j.peaches ? { peach: j.peaches } : {});
     const fruits = Object.entries(fr).filter(([, n]) => n > 0).map(([k, n]) => `<b>${n}</b> ${n > 1 ? (FRUIT_KINDS[k]?.plural || k) : (FRUIT_KINDS[k]?.name || k)}`);
@@ -157,6 +157,7 @@ export class Activities {
       if (near(S.trailhead, 6, 3)) out.push({ text: 'Hike up to the ridge', d: 0.2, go: () => this.hike(true) });
       if (near(S.summit, 3.5, 2.5)) out.push({ text: 'Hike back down to the lake', d: 0.45, go: () => this.hike(false) });
       if (near(S.view.approach, 1.1, 1)) out.push({ text: 'Sit and take in the view', d: 0, go: () => this.sit({ ...S.view, from: S.view.approach, mode: 'sit', toast: 'The whole valley below: the lake, the meadow, the smoke from the cabins.' }) });
+      if (S.isle && near(S.isle.approach, 1.1, 1)) out.push({ text: 'Sit by the water', d: 0.05, go: () => this.sit({ ...S.isle, from: S.isle.approach, mode: 'sit', toast: 'Water on every side. Somebody hung a light on that ridge once.' }) });
       if (near(S.scope.stand, 0.9, 1)) out.push({ text: 'Look through the scope', d: 0.02, go: () => this.lookout(S.scope) });
       if (near(tr.fire.pos, 2.3, 1.5)) out.push({ text: tr.fire.lit ? 'Put out the fire' : 'Light the campfire', d: 0.1, go: () => this.campfire() });
       if (tr.fire.lit && near(S.fireSeat.approach, 1.2, 1.2)) out.push({ text: 'Sit by the fire', d: 0.05, go: () => this.sit({ ...S.fireSeat, from: S.fireSeat.approach, mode: 'sit', toast: 'The fire pops and hisses. Sparks drift up into the dark.' }) });
@@ -230,6 +231,7 @@ export class Activities {
         if (Math.hypot(c.x - p.x, c.z - p.z) < 2.6 * b.group.scale.x) { out.push({ text: 'Shake the blossoms', d: 0.6, go: () => this.shake(b, null) }); break; }
       }
     }
+    this.app.story?.candidates(near, out);
     return out.sort((a, b) => a.d - b.d);
   }
 

@@ -1,5 +1,6 @@
 // Time of day, seasons and weather. Everything visual reads from here each frame.
 import * as THREE from 'three';
+import { sampleLight } from '../render/air.js';
 import { clamp, smoothstep, lerp, mulberry32 } from '../core/noise.js';
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
@@ -7,38 +8,21 @@ const DAY_SECONDS = 22 * 60;          // a full day takes 22 real minutes
 const DAYS_PER_SEASON = 3;
 
 const C = (hex) => new THREE.Color(hex);
-// Sky palettes keyed by sun height (sin of elevation).
-const SKY_KEYS = [
-  { e: -0.35, zen: C('#070c22'), hor: C('#1b2446'), sun: C('#8fa2e0'), amb: C('#2a3868'), glow: C('#000000') },
-  { e: -0.14, zen: C('#111840'), hor: C('#34386a'), sun: C('#9aa2e0'), amb: C('#344078'), glow: C('#20152a') },
-  { e: -0.04, zen: C('#2a2a68'), hor: C('#b46d86'), sun: C('#ff7f6a'), amb: C('#56619a'), glow: C('#ff6b5a') },
-  { e: 0.03, zen: C('#4b4b98'), hor: C('#f39a7d'), sun: C('#ff9257'), amb: C('#9c93b4'), glow: C('#ff8a4a') },
-  { e: 0.12, zen: C('#5f78c4'), hor: C('#f6c09a'), sun: C('#ffc78a'), amb: C('#b8a8c0'), glow: C('#ffb070') },
-  { e: 0.30, zen: C('#4a86d4'), hor: C('#c9dcef'), sun: C('#fff0d6'), amb: C('#a9bdd6'), glow: C('#fff0c0') },
-  { e: 0.80, zen: C('#3b78d0'), hor: C('#b9d6f0'), sun: C('#fff7ea'), amb: C('#b0c6e0'), glow: C('#fff8e0') },
-];
-
-function samplePalette(e, out) {
-  let a = SKY_KEYS[0], b = SKY_KEYS[SKY_KEYS.length - 1];
-  for (let i = 0; i < SKY_KEYS.length - 1; i++) {
-    if (e >= SKY_KEYS[i].e && e <= SKY_KEYS[i + 1].e) { a = SKY_KEYS[i]; b = SKY_KEYS[i + 1]; break; }
-  }
-  if (e < SKY_KEYS[0].e) b = a;
-  const t = b === a ? 0 : smoothstep(0, 1, (e - a.e) / (b.e - a.e));
-  for (const k of ['zen', 'hor', 'sun', 'amb', 'glow']) out[k].copy(a[k]).lerp(b[k], t);
-}
+const NIGHT = { zen: C('#0b1230').multiplyScalar(1.3), hor: C('#26345e'), amb: C('#2b3c6c'), sun: C('#8fa6e6') };      // starlight and moonlight, for when the sun has gone
 
 // Season colour sets used by grass, foliage and ground.
 export const SEASON_COLORS = [
-  { grassA: C('#3a6427'), grassB: C('#8db455'), ground: C('#55753a'), leaf: C('#f7a9bd'), leaf2: C('#ffe3e8'), fruitTree: C('#f8bccb'), pine: C('#24402c'), petal: C('#ffc2d6') },
-  { grassA: C('#355f24'), grassB: C('#86b04a'), ground: C('#4b6e30'), leaf: C('#3d6b2c'), leaf2: C('#78a346'), fruitTree: C('#4e8135'), pine: C('#1f3b27'), petal: C('#b4dc7a') },
-  { grassA: C('#6b6a2c'), grassB: C('#c9a24e'), ground: C('#7a6a36'), leaf: C('#d9762e'), leaf2: C('#f2b648'), fruitTree: C('#d68a36'), pine: C('#2b3f29'), petal: C('#e88a3a') },
-  { grassA: C('#6d7563'), grassB: C('#b9bfae'), ground: C('#8b8f86'), leaf: C('#e8eef2'), leaf2: C('#ffffff'), fruitTree: C('#e6ecef'), pine: C('#2c3b33'), petal: C('#ffffff') },
+  { grassA: C('#38491f'), grassB: C('#84944a'), ground: C('#59653a'), leaf: C('#f2cbd4'), leaf2: C('#fbecec'), fruitTree: C('#f3d2d9'), pine: C('#2a3c28'), petal: C('#fbd0da') },
+  { grassA: C('#37441e'), grassB: C('#878b45'), ground: C('#565c33'), leaf: C('#46602b'), leaf2: C('#7c9447'), fruitTree: C('#50713a'), pine: C('#263824'), petal: C('#aebc78') },
+  { grassA: C('#5a4f2a'), grassB: C('#b0925a'), ground: C('#6e5e3a'), leaf: C('#b4602a'), leaf2: C('#d9a04a'), fruitTree: C('#b8793a'), pine: C('#2f3b27'), petal: C('#c9813f') },
+  { grassA: C('#5b5745'), grassB: C('#a99d82'), ground: C('#7d7868'), leaf: C('#e8eef2'), leaf2: C('#ffffff'), fruitTree: C('#e6ecef'), pine: C('#2b362c'), petal: C('#ffffff') },
 ];
+
+const _w = new THREE.Color(), _g = new THREE.Color();
 
 export class Environment {
   constructor() {
-    this.hour = 18.95;                 // start in golden hour, like the picture
+    this.hour = 18.5;                 // start in golden hour, like the picture
     this.day = 0;
     this.season = 0;
     this.seasonBlend = 0;              // eased toward season index
@@ -55,6 +39,7 @@ export class Environment {
     this.sunDir = new THREE.Vector3();
     this.moonDir = new THREE.Vector3();
     this.pal = { zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), amb: new THREE.Color(), glow: new THREE.Color() };
+    this.light = {}; this.haze = 1; this.nightZen = new THREE.Color(); this.nightHor = new THREE.Color();
     this.fogColor = new THREE.Color();
     this.seasonCols = {};
     for (const k of Object.keys(SEASON_COLORS[0])) this.seasonCols[k] = new THREE.Color();
@@ -112,8 +97,8 @@ export class Environment {
     this.hour += (dt * this.timeScale * 24) / DAY_SECONDS;
     if (this.hour >= 24) { this.hour -= 24; this.newDay(); }
 
-    // --- sun path: rises east (+x) around 6:30, sets west around 19:30, arcs over the south
-    const a = ((this.hour - 6.5) / 13) * Math.PI;
+    // --- sun path: rises east (+x) around 6:30, sets west around 19:05, arcs over the south
+    const a = ((this.hour - 6.4) / 12.7) * Math.PI;
     const el = Math.sin(a);
     this.sunDir.set(Math.cos(a) * 0.9, el * 0.78, 0.42 + 0.25 * Math.max(0, el)).normalize();
     // moon roughly opposite
@@ -148,18 +133,20 @@ export class Environment {
     this.summerW = (i0 === 1 ? 1 - f : 0) + (i1 === 1 ? f : 0);
     this.winterW = winterW;
 
-    // --- palette
-    samplePalette(this.sunDir.y, this.pal);
-    // storm greys
-    const grey = new THREE.Color('#7d8794');
-    const rainMix = this.rain * 0.75;
-    this.pal.zen.lerp(grey.clone().multiplyScalar(0.55 + 0.45 * clamp(this.sunDir.y * 3 + 0.4, 0, 1)), rainMix);
-    this.pal.hor.lerp(grey.clone().multiplyScalar(0.6 + 0.5 * clamp(this.sunDir.y * 3 + 0.4, 0, 1)), rainMix);
-    this.pal.sun.lerp(grey, rainMix * 0.6);
-    this.pal.glow.multiplyScalar(1 - rainMix);
-    this.fogColor.copy(this.pal.hor).lerp(this.pal.zen, 0.18);
-
+    // --- palette: what the air makes of the sun at this height (render/air.js). pal.sun is how bright a white wall facing the
+    // sun looks, pal.amb the same wall in the shade.
     this.nightFactor = smoothstep(0.02, -0.18, this.sunDir.y);
+    this.haze = 1 + 0.9 * Math.exp(-((this.hour - 6.3) ** 2) / 2) + this.rain * 2 - 0.35 * this.snowCover;
+    const L = sampleLight(this.sunDir.y, this.light), p = this.pal, n = this.nightFactor * (1 - this.rain * 0.5), white = (c, k) => { const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; c.lerp(_w.setRGB(l * 1.06, l, l * 0.96), k); };
+    this.nightZen.copy(NIGHT.zen).multiplyScalar(n); this.nightHor.copy(NIGHT.hor).multiplyScalar(n * 0.55);
+    p.zen.copy(L.zen).add(this.nightZen); p.hor.copy(L.hor).add(this.nightHor); p.glow.copy(L.glow).sub(L.hor).multiplyScalar(0.35); p.glow.r = Math.max(0, p.glow.r); p.glow.g = Math.max(0, p.glow.g); p.glow.b = Math.max(0, p.glow.b);
+    p.sun.copy(L.sun).multiplyScalar(3.7); p.sun.r += 0.02 * n; p.amb.copy(L.amb); white(p.amb, 0.3 + 0.3 * this.cloudCover); p.amb.multiplyScalar(1.3); p.amb.r += NIGHT.amb.r * n * 0.42; p.amb.g += NIGHT.amb.g * n * 0.42; p.amb.b += NIGHT.amb.b * n * 0.42;
+    this.moonLight = (this.moonLight || new THREE.Color()).copy(NIGHT.sun).multiplyScalar(0.34 * n);
+    // under a storm the light goes grey and low
+    const day = clamp(this.sunDir.y * 3 + 0.4, 0, 1), rk = this.rain * 0.85; _w.setRGB(0.33, 0.37, 0.43).multiplyScalar(0.12 + 0.88 * day);
+    p.zen.lerp(_g.copy(_w).multiplyScalar(0.62), rk); p.hor.lerp(_g.copy(_w).multiplyScalar(1.1), rk); p.amb.lerp(_g.copy(_w).multiplyScalar(0.95), rk); p.sun.lerp(_w, rk * 0.6); p.glow.multiplyScalar(1 - rk);
+    this.fogColor.copy(p.hor).lerp(p.zen, 0.22);
+
     this.lampFactor = Math.max(smoothstep(0.1, -0.02, this.sunDir.y), this.rain * 0.6);
   }
 }

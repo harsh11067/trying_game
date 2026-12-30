@@ -25,7 +25,13 @@ if (process.env.PART !== '2') {
   const enter = page.locator('#enter');
   await enter.waitFor({ state: 'visible', timeout: 150000 });
   check('start', 'title screen and start button', true, `${((Date.now() - t0) / 1000).toFixed(1)} s to the button`);
-  await page.waitForTimeout(800); await enter.click(); await page.waitForTimeout(3000);
+  await page.waitForTimeout(800); await enter.click(); await page.waitForTimeout(3500);
+  { // a first start opens with the film; Skip hands over to play
+    const film = await page.evaluate(() => ({ on: window.__app.cinema.on, mode: window.__app.mode, skip: document.getElementById('film-skip').getBoundingClientRect().width }));
+    check('start', 'the opening film plays, with Skip in sight', film.on && film.mode === 'film' && film.skip > 40, `mode ${film.mode}`);
+    await page.click('#film-skip'); await page.waitForTimeout(3000);
+    check('start', 'Skip ends it', await page.evaluate(() => !window.__app.cinema.on && window.__app.mode === 'play'));
+  }
   const st = await page.evaluate(() => ({ mode: window.__app.mode, t: window.__app.env.elapsed }));
   await page.waitForTimeout(1500);
   const t2 = await page.evaluate(() => window.__app.env.elapsed);

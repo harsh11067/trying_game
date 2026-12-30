@@ -1,20 +1,18 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-
+import { SunRig } from './render/shadows.js';      // first: it changes three's light chunk
+import { Film } from './render/film.js';
 import { Environment } from './systems/environment.js';
 import { Sky } from './world/sky.js';
 import { Terrain } from './world/terrain.js';
 import { Lake } from './world/water.js';
-import { Mountains } from './world/mountains.js';
+import { Mountains, loadAlps } from './world/mountains.js';
 import { START, BLOSSOM_TREES } from './world/layout.js';
 import { Grass } from './world/grass.js';
 import { Flora } from './world/flora.js';
 import { Props } from './world/props.js';
 import { Forest } from './world/forest.js';
+import { loadWoods } from './world/woods.js';
+import { Tracks, Kick, Banks, weather, weatherU, bakeCover } from './render/ground.js';
 import { makeBlossomTree, treeUniforms } from './world/trees.js';
 import { Colliders } from './core/colliders.js';
 import { Treehouse } from './world/treehouse.js';
@@ -27,6 +25,7 @@ import { Nature } from './world/nature.js';
 import { Boats } from './systems/boat.js';
 import { CedarWood } from './world/cedarwood.js';
 import { Shore } from './world/shore.js';
+import { loadBridge } from './world/bridge.js';
 import { Ships } from './world/ships.js';
 import { Trail } from './world/trail.js';
 import { Village } from './world/village.js';
@@ -42,13 +41,12 @@ import { Heron } from './actors/heron.js';
 import { FallingBits, Rain, Smoke, Fireflies } from './systems/particles.js';
 import { Audio } from './systems/audio.js';
 import { loadBank } from './systems/soundbank.js';
+import { Story } from './story/story.js';
 import { initPanels } from './ui/panels.js';
 import { FarCull } from './systems/farcull.js';
 import { camFade } from './world/camfade.js';
 import { Moves } from './systems/moves.js';
-import { AtmospherePass } from './systems/atmosphere.js';
-import { DofPass } from './systems/dof.js';
-import { CharacterRig } from './actors/rig.js';
+import { CharacterRig, heroU } from './actors/rig.js';
 import { Activities } from './systems/activities.js';
 import { Butterflies, FishJumps } from './systems/life.js';
 import { lakeDist, forestDensity, coastDist, TREEHOUSE, LAKE, ORCHARD, CEDAR_WOOD } from './world/layout.js';
@@ -65,8 +63,7 @@ renderer.setPixelRatio(params.has('pr') ? maxPR : Math.min(maxPR, savedQ?.pr ?? 
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMapping = THREE.NoToneMapping;      // the print is made in render/film.js
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -81,16 +78,7 @@ if (params.has('rain')) { env.forcedWeather = 'rain'; env.rain = 0.9; }
 env.update(0);
 
 // ---------------------------------------------------------------- lights
-const sun = new THREE.DirectionalLight(0xffffff, 3);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-const SH = 60;
-Object.assign(sun.shadow.camera, { left: -SH, right: SH, top: SH, bottom: -SH, near: 1, far: 600 });
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.6;
-sun.shadow.radius = 3;
-sun.shadow.camera.layers.enable(1);   // tree shadow stand-ins live on layer 1
-scene.add(sun, sun.target);
+const rig = new SunRig(scene), sun = rig.sun;
 const hemi = new THREE.HemisphereLight(0xffffff, 0x334422, 1.0);
 scene.add(hemi);
 
@@ -99,7 +87,7 @@ const loadMsg = document.getElementById('ld-msg');
 const loadFill = document.getElementById('ld-fill');
 const step = async (msg, pct) => { loadMsg.textContent = msg; loadFill.style.width = pct + '%'; await new Promise((r) => setTimeout(r, 16)); };
 
-const app = { renderer, scene, camera, env, sun, hemi, params, updaters: [], mode: 'title', shadeEye: 0 };
+const app = { renderer, scene, camera, env, sun, hemi, shadows: rig, params, updaters: [], mode: 'title', shadeEye: 0 };
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const input = new Input(canvas);
 // the sound bank renders in a worker while the title screen is up
@@ -109,16 +97,16 @@ window.__app = app;
 
 async function build() {
   await step('painting the sky…', 5);
-  app.sky = new Sky(scene);
+  app.sky = new Sky(scene, renderer);
   await step('raising the hills…', 12);
-  loadLayers();
+  loadLayers(); const woods = loadWoods(loader); await loadAlps();
   app.terrain = new Terrain(scene, env);
   app.mountains = new Mountains(scene);
   await step('filling the lake…', 30);
   app.lake = new Lake(scene, renderer, app.terrain);
   app.colliders = new Colliders();
   await step('planting the forest…', 45);
-  app.forest = new Forest(scene, app.terrain, env, app.colliders, renderer, app.mountains.uniforms);
+  app.forest = new Forest(scene, app.terrain, env, app.colliders, renderer, app.mountains.uniforms, await woods);
   if (!params.has('nocanopy')) app.terrain.stampCanopy(app.forest.treeSpots.filter((t) => !t.far));   // ?nocanopy: compare without
   // the lake reflects coarser copies of the land: same look in the rippled mirror, a fraction of the cost
   app.lake.onReflect = (on) => {
@@ -158,10 +146,12 @@ async function build() {
     app.lighthouse.load(loader).catch((e) => console.warn('lighthouse did not load', e)),
     app.khata.load(loader).catch((e) => console.warn('grandma’s house did not load', e)),
     app.factory.load(loader).catch((e) => console.warn('lantern works did not load', e)),
+    loadBridge(app, loader).catch((e) => console.warn('the bridge did not load', e)),
     app.trail.load(loader).catch((e) => console.warn('ridge trail did not load', e)),
     app.ships.load(loader).catch((e) => console.warn('ships did not load', e)),
   ]);
   app.updaters.push((dt) => app.ships.update(dt, env, camera));
+  new Story(app); await app.story.load(loader);
   app.lanternSpots.push(...(app.factory.yardLanterns || []), ...app.trail.lanternSpots);
   app.lampLights = [];
   const LAMP_COL = new THREE.Color('#ffad5e');
@@ -199,7 +189,7 @@ async function build() {
       app.player.swimY = 1.34 * app.rig.model.scale.x * 100;   // the swim clip's waterline: ~134 cm up the rig (back just under the surface)
     });
   }
-  app.player.onStep = (kind, sp) => audio.step(kind, sp);
+  app.player.onStep = (kind, sp) => { audio.step(kind, sp); footfall(kind, sp); };
   app.playerPos = app.player.pos;
   app.cam = new CameraRig(camera, app.terrain, app.colliders);
   app.cam.yaw = app.player.yaw + Math.PI;
@@ -246,7 +236,7 @@ async function build() {
   app.rain.setShelter(app.treehouse.shelter);
   app.particles.covered = (x, y, z) => app.treehouse.covered(x, y, z) || app.lighthouse.covered(x, y, z) || app.khata.covered(x, y, z);
   app.factory.chimney.dynamic = true; app.trail.smoke.dynamic = true;     // these two come and go
-  app.smoke = new Smoke(scene, [...app.village.chimneys, app.treehouse.chimney, app.factory.chimney, app.trail.smoke, app.lighthouse.chimney, app.khata.chimney, app.ships.smoke]);
+  app.smoke = new Smoke(scene, [...app.village.chimneys, app.treehouse.chimney, app.factory.chimney, app.trail.smoke, app.lighthouse.chimney, app.khata.chimney, app.ships.smoke, app.story.smoke]);
   const rnd = mulberry32(9);
   const ff = [];
   for (let i = 0; i < 260; i++) {
@@ -268,7 +258,7 @@ async function build() {
   app.butterflies = new Butterflies(scene, app.terrain);
   app.fishJumps = new FishJumps(scene, app.lake, audio);
   app.shoal = new Shoal(app, scene); app.lake.hiddenDuringReflection.push(app.shoal.mesh);
-  app.lake.hiddenDuringReflection.push(app.particles.mesh, app.rain.mesh, app.butterflies.mesh, app.forest.bushes);
+  app.lake.hiddenDuringReflection.push(app.particles.mesh, app.rain.mesh, app.butterflies.mesh);
   app.birds.ready?.then(() => app.lake.hiddenDuringReflection.push(...app.birds.robins.map((r) => r.holder)));
   // hummingbirds work the blossom and orchard crowns in spring and summer
   app.hummers = new Hummingbirds(scene, loader, app.petalEmitters.slice(0, app.blossoms.length + app.orchard.trees.length));
@@ -281,16 +271,36 @@ async function build() {
   };
   // soft hoof falls from the cows and the horse when you are close
   app.animals.onHoof = (a, p, front) => {
-    const d = p.distanceTo(camera.position);
+    const d = p.distanceTo(camera.position); hoof(a, p, d, front);
     if (d > 22 || audio.muted) return;
     camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
     const pan = camRight.dot(p.clone().sub(camera.position).normalize()) * 0.8;
     audio.fx?.('dirt', { vol: 0.16 * (1 - d / 22) * (front ? 1 : 0.8), rate: a.sp === 'horse' ? 0.75 : 0.62, pan });
   };
   app.colliders.settle((x, z) => app.terrain.height(x, z));
+  // prints, spray, snow banks, and snow and wet on whatever stands in the open
+  app.tracks = new Tracks(renderer, app.terrain); app.kick = new Kick(scene, app.terrain); app.banks = new Banks(scene, app.terrain); app.lake.hiddenDuringReflection.push(app.kick.mesh, app.banks.group);
+  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); weather(outdoors);
   app.activities = new Activities(app);
   app.moves = new Moves(app);
   singlePassGlass();
+}
+// ---- what feet do to the ground they come down on
+const _ft = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], lastPrint = { x: 0, z: 0, on: false }; let feet = null, breathT = 2;
+function groundUnder(x, z) { const T = app.terrain, y = T.height(x, z); return env.snowCover > 0.55 ? 'snow' : y < 3.2 && Math.hypot(x, z + 20) > 250 ? 'sand' : T.pathAt(x, z) > 0.45 ? 'dust' : 'turf'; }
+function footfall(kind, sp) {
+  const P = app.player; if (!app.tracks || kind === 'wood' || kind === 'water' || P.surface || P.swimming) { lastPrint.on = false; return; }
+  feet ||= app.rig?.model && ['LeftFoot', 'LeftToeBase', 'RightFoot', 'RightToeBase'].map((n) => app.rig.model.getObjectByName('mixamorig' + n)); let x = P.pos.x, z = P.pos.z, yaw = P.yaw;
+  if (feet?.every(Boolean)) { feet.forEach((b, i) => b.getWorldPosition(_ft[i])); const i = _ft[0].y + _ft[1].y < _ft[2].y + _ft[3].y ? 0 : 2, a = _ft[i], t = _ft[i + 1]; if (Math.hypot(a.x - x, a.z - z) < 0.9) { x = a.x * 0.35 + t.x * 0.65; z = a.z * 0.35 + t.z * 0.65; yaw = Math.atan2(t.x - a.x, t.z - a.z); } }
+  const g = groundUnder(x, z), ice = P.onIce, wet = env.rain > 0.25, dx = Math.sin(P.yaw), dz = Math.cos(P.yaw), y = ice ? P.pos.y : app.terrain.height(x, z);
+  app.tracks.add(x, z, yaw, 0, g === 'snow' ? 1 : g === 'sand' ? 0.9 : g === 'dust' ? (wet ? 0.8 : 0.45) : 0.5);
+  if (lastPrint.on && !ice && g !== 'dust') app.tracks.line(lastPrint.x, lastPrint.z, x, z, g === 'snow' ? 0.55 : g === 'sand' ? 0.12 : 0.8); lastPrint.x = x; lastPrint.z = z; lastPrint.on = true;
+  if (g !== 'turf' && !(wet && g === 'dust')) app.kick.burst(g, x, y, z, dx, dz, sp, g === 'snow' && ice ? 0.4 : 1);
+  else if (env.autumnW > 0.4 && Math.random() < 0.6) for (let i = 0; i < 3; i++) app.particles.spawn(x + (Math.random() - 0.5) * 0.4, y + 0.1, z + (Math.random() - 0.5) * 0.4, { spread: 1.4, vy: 0.8, life: 4 });
+}
+function hoof(a, p, d) {
+  if (!app.tracks || d > 60) return; const g = groundUnder(p.x, p.z); app.tracks.add(p.x, p.z, a.yaw ?? a.holder?.rotation.y ?? 0, a.sp === 'horse' ? 1 : 3, g === 'snow' ? 1 : 0.6, a.sp === 'horse' ? 1 : 0.95);
+  if (d < 30 && g !== 'turf' && env.rain < 0.25) app.kick.burst(g, p.x, p.y, p.z, Math.sin(a.yaw || 0), Math.cos(a.yaw || 0), 1.2, 0.5);
 }
 // three draws a transparent double-sided material twice (back faces, then front), flagging it for an update in
 // between, which sends it through the whole shader look-up twice per object per frame. For thin glass and
@@ -301,13 +311,13 @@ function singlePassGlass() {
 
 // ---------------------------------------------------------------- save / load
 const SAVE_KEY = 'yugure-save-v1';
-const debugRun = ['at', 'hour', 'season', 'act', 'cam', 'rain', 'frames'].some((k) => params.has(k));
+const debugRun = ['at', 'hour', 'season', 'act', 'cam', 'rain', 'frames'].some((k) => params.has(k)) && !params.has('keepsave');
 function saveGame() {
   if (debugRun || app.mode !== 'play' || app.activities.active) return;
   const p = app.player;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      hour: env.hour, day: env.day, season: env.season, journal: app.activities.journal,
+      hour: env.hour, day: env.day, season: env.season, journal: app.activities.journal, story: app.story.state(),
       pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw,
     }));
   } catch (e) { /* private mode */ }
@@ -318,7 +328,7 @@ function loadGame() {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
     if (!s) return false;
     env.hour = s.hour; env.day = s.day; env.season = s.season; env.seasonBlend = s.season;
-    Object.assign(app.activities.journal, s.journal); app.activities.renderJournal();
+    Object.assign(app.activities.journal, s.journal); app.story.restore(s.story); app.activities.renderJournal();
     app.player.pos.set(...s.pos); app.player.yaw = s.yaw;
     app.cam.yaw = s.yaw + Math.PI; app.cam.target.copy(app.player.pos);
     env.update(0);
@@ -327,80 +337,41 @@ function loadGame() {
 }
 
 // ---------------------------------------------------------------- post
-const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, { type: THREE.HalfFloatType, samples: 4 });
-// depth is kept so the atmosphere pass can rebuild world positions (each ping-pong target gets its own copy)
-rt.depthTexture = new THREE.DepthTexture(window.innerWidth, window.innerHeight);
-const composer = new EffectComposer(renderer, rt);
-composer.setPixelRatio(renderer.getPixelRatio());
-composer.addPass(new RenderPass(scene, camera));
-const atmos = new AtmospherePass(camera, sun);
-atmos.enabled = !params.has('noatmos');
-composer.addPass(atmos);
-// depth of field for the activity shots (fishing, sitting, lying in the grass)
-const dof = new DofPass(camera, atmos);
-composer.addPass(dof);
+const film = new Film(renderer, scene, camera, rig, params), rt = film.rt;
+app.film = film;
 let dofAmt = 0;
 const _dofFocus = new THREE.Vector3();
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.32, 0.65, 0.92);
-composer.addPass(bloom);
-const grade = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uWarm: { value: 0.5 }, uVig: { value: 0.32 }, uRain: { value: 0 } },
-  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse; uniform float uTime, uWarm, uVig, uRain; varying vec2 vUv;
-    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      // gentle split tone: warm highlights, cool-violet shadows
-      float l = dot(c.rgb, vec3(0.299,0.587,0.114));
-      vec3 warm = vec3(1.05, 0.98, 0.9), cool = vec3(0.92, 0.95, 1.08);
-      c.rgb *= mix(cool, warm, smoothstep(0.05, 0.6, l)) * (1.0 - uWarm*0.0) ;
-      c.rgb = mix(c.rgb, vec3(l), uRain * 0.18);
-      // vignette
-      vec2 d = vUv - 0.5; float v = 1.0 - dot(d, d) * uVig * 2.2;
-      c.rgb *= v;
-      // fine film grain
-      c.rgb += (h(vUv * 1000.0 + uTime) - 0.5) * 0.012;
-      gl_FragColor = c;
-    }`,
-});
-composer.addPass(grade);
-composer.addPass(new OutputPass());
 
 // ---------------------------------------------------------------- frame
 const clock = new THREE.Timer();
 const tmpV = new THREE.Vector3();
-const MOON_COL = new THREE.Color('#9fb0ff');
+const MOON_COL = new THREE.Color('#9fb0ff'), tmpC = new THREE.Color();
 const lampOrder = [];
 
 function updateLighting(dt = 0) {
-  const p = env.pal;
-  const day = Math.max(0, env.sunDir.y);
-  const night = env.nightFactor;
-  // the sun (or moon at night) drives the key light
-  const lightDir = night > 0.5 ? env.moonDir : env.sunDir;
-  const focus = app.focus || camera.position;
-  // snap shadow camera to texels to avoid shimmering
-  const texel = (SH * 2) / sun.shadow.mapSize.x;
-  const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
-  sun.target.position.set(fx, focus.y, fz);
-  sun.position.copy(sun.target.position).addScaledVector(lightDir, 300);
-  const sunI = THREE.MathUtils.smoothstep(env.sunDir.y, -0.04, 0.12) * (2.6 + day * 1.2) * (1 - env.rain * 0.7);
-  const moonI = night * 1.15 * (1 - env.rain * 0.6);
-  sun.intensity = Math.max(sunI, moonI);
-  sun.color.copy(night > 0.5 ? MOON_COL : p.sun);
-  hemi.color.copy(p.amb).lerp(p.zen, 0.3);
-  hemi.groundColor.copy(env.seasonCols.ground).multiplyScalar(0.35 + 0.45 * day * (1 - env.snowCover)).lerp(p.amb, 0.3);   // sunlit ground throws light back up into the shade
-  hemi.intensity = (1.05 + day * 1.15 + night * 1.0 - env.rain * 0.15) * (1 - 0.4 * Math.max(app.treehouse?.insideW || 0, 0.6 * (app.factory?.insideW || 0), 0.85 * (app.lighthouse?.insideW || 0), 0.8 * (app.khata?.insideW || 0)));   // under a roof the sky light is mostly shut out
+  const p = env.pal, day = Math.max(0, env.sunDir.y), night = env.nightFactor;
+  // the sun, or the moon once it is dark, is the key light; pi turns 'how bright a white wall looks' into light
+  const moon = env.sunDir.y < -0.05, lightDir = moon ? env.moonDir : env.sunDir;
+  rig.update(dt, env, lightDir, app.focus || camera.position, camera);
+  const indoors = Math.max(app.treehouse?.insideW || 0, 0.7 * (app.factory?.insideW || 0), 0.9 * (app.lighthouse?.insideW || 0), 0.85 * (app.khata?.insideW || 0));
+  sun.intensity = Math.PI; if (moon) sun.color.copy(env.moonLight).multiplyScalar(THREE.MathUtils.smoothstep(-env.sunDir.y, 0.05, 0.16) * (1 - env.rain * 0.6)); else sun.color.copy(p.sun).multiplyScalar(THREE.MathUtils.smoothstep(env.sunDir.y, -0.045, 0.02) * (1 - env.rain * 0.75));
+  // the shade is lit by the whole sky (the environment map the sky is painted into); a little of it by the ground around
+  scene.environmentIntensity = 1.15 * (1 - 0.72 * indoors);
+  hemi.color.copy(p.amb); hemi.groundColor.copy(env.seasonCols.ground).multiply(p.sun).multiplyScalar(0.5 * day).lerp(p.amb, 0.35);
+  hemi.intensity = Math.PI * (0.16 + 0.3 * indoors);
+  { // the wanderer's edge light (rig.js): sky all round, the sun or moon when it stands behind him; none of it indoors
+    const out = 1 - indoors, low = moon ? 1 : THREE.MathUtils.lerp(1, 0.35, Math.min(1, day * 1.6));
+    heroU.uRimSky.value.copy(p.amb).lerp(p.hor, 0.4).multiplyScalar(0.9 * out); if (moon) heroU.uRimSky.value.add(tmpC.copy(env.moonLight).multiplyScalar(0.35 * out));
+    heroU.uRimKey.value.copy(sun.color).multiplyScalar(1.7 * low * out * (1 - 0.8 * app.shadeEye)); heroU.uRimDir.value.copy(lightDir);
+    const snow = env.snowCover > 0.5 ? 0.85 * out : 0; heroU.uSnowH.value += (snow - heroU.uSnowH.value) * (app.debugCam ? 1 : 1 - Math.exp(-dt * (snow ? 0.05 : 0.5)));      // it gathers over a minute outside, and melts by the stove
+  }
   scene.fog.color.copy(env.fogColor);
-  scene.fog.density = 0.00042 + env.rain * 0.0011 + night * 0.0001;
   // the eye opens under the trees: how much crown stands over the camera, followed over a second or so
   let crown = 0;
   for (const c of app.colliders?.near(camera.position.x, camera.position.z) || []) if (c.tag === 'tree' && c.w) crown += Math.max(0, 1 - Math.hypot(c.x - camera.position.x, c.z - camera.position.z) / (0.55 * c.w));
   const kh = app.khata, porch = kh?.model && kh.onDeck(...kh.local(app.player.pos)) && Math.abs(app.player.pos.y - kh.spots.terrace.y) < 0.6 ? 0.9 : 0;      // and under the thatch of the terrace
-  app.shadeEye += (Math.max(Math.min(1, crown * 1.6), porch) * day - app.shadeEye) * (app.debugCam ? 1 : 1 - Math.exp(-dt * 1.1));
-  renderer.toneMappingExposure = (1.0 + night * 0.55 + env.rain * 0.1) * (1 + 0.85 * app.shadeEye) * (1 - 0.38 * env.snowCover * Math.min(1, day * 2.5));   // and narrows on snow
-  grade.uniforms.uRain.value = env.rain;
+  app.shadeEye += (Math.max(Math.min(1, crown * 1.6), porch) * Math.min(1, day * 2) - app.shadeEye) * (app.debugCam ? 1 : 1 - Math.exp(-dt * 1.1));
+  film.exposure = (app.exposureK ?? 1) * (1.0 + night * 0.35 + env.rain * 0.12) * (1 + 0.55 * app.shadeEye) * (1 + 0.5 * indoors * Math.min(1, day * 2)) * (1 - 0.34 * env.snowCover * Math.min(1, day * 3 + 0.25));   // and narrows on snow
 }
 
 let fpsAcc = 0, fpsN = 0, frameCount = 0, uiT = 0;
@@ -412,8 +383,7 @@ let fpsAcc = 0, fpsN = 0, frameCount = 0, uiT = 0;
 let curPR = renderer.getPixelRatio(), prT = 0, prFrames = 0, prTime = 0, qInit = false;
 function setPR(pr) {
   curPR = pr;
-  renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
-  renderer.setSize(window.innerWidth, window.innerHeight); composer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(pr); renderer.setSize(window.innerWidth, window.innerHeight); film.w = window.innerWidth; film.h = window.innerHeight; film.setPixelRatio(pr);
   app.lake?.resize(window.innerWidth, window.innerHeight, pr);
 }
 const CARD_STEPS = [75, 100, 135];
@@ -525,28 +495,33 @@ function frame() {
     if (!app.debugCam) app.cam.update(dt, input, player.pos, player.yaw, player.w.speed > 0.3, extra);
     // a mouse drag while seated hands the view back to the free camera
     if (app.cam.shot && (Math.abs(input.mdx) + Math.abs(input.mdy) > 2)) app.cam.clearShot();
+  } else if (app.mode === 'film') {
+    app.cinema.update(dt);
   } else {
     player.update(dt, input, 0, env.elapsed, {});
     if (!app.debugCam) titleCamera(dt);
   }
+  const who = app.mode === 'play' ? player.pos : app.mode === 'film' ? app.cinema.focus : null;      // whose room is lit, whose forge is heard
   app.focus = app.debugCam ? app.focus : (app.mode === 'play' ? player.pos : camera.position);
   camFade.uFocus.value.copy(app.mode === 'play' ? player.pos : camera.position).y += app.mode === 'play' ? 1.3 : 0;   // trees between lens and him dissolve
   app.farCull?.update(camera.position, dt);
 
   updateLighting(dt);
-  app.sky.update(env, camera);
+  app.sky.update(env, camera, dt);
   app.terrain.update(env);
   app.mountains.update(env);
+  weatherU.uWxSnow.value = env.snowCover; weatherU.uWxWet.value = app.terrain.uniforms.uWet.value; app.tracks.update(dt, env, app.mode === 'play' && !app.debugCam ? player.pos : camera.position); app.banks.update(env, camera.position); app.kick.update(dt, env, renderer.domElement.height * 0.5 / Math.tan(camera.fov * Math.PI / 360));
+  if ((breathT -= dt) < 0 && app.mode === 'play') { const run = player.w.speed > 2.5; breathT = run ? 1.5 : 3.4; const cold = env.snowCover > 0.5 || (env.nightFactor > 0.6 && env.summerW < 0.5); if (cold && !player.swimming && Math.max(app.treehouse.insideW, app.factory?.insideW ?? 0, app.lighthouse?.insideW ?? 0, app.khata?.insideW ?? 0) < 0.3) { const sx = Math.sin(player.yaw), sz = Math.cos(player.yaw); app.kick.breath(player.pos.x + sx * 0.2, player.pos.y + 1.58, player.pos.z + sz * 0.2, sx, sz); } }
   app.lake.update(env, dt, scene.fog, app.mode === 'play' && !app.debugCam ? player.pos : camera.position);
   const focus = app.focus;
   app.grass.update(env, focus, player.pos, scene.fog, app.terrain);
   app.forest.update(env, camera);
-  app.treehouse.update(env, dt, app.mode === 'play' ? player.pos : null, camera.position);
-  app.factory?.update(env, dt, app.mode === 'play' ? player.pos : null, camera.position, audio);
-  app.trail?.update(env, dt, app.mode === 'play' ? player.pos : null, audio);
-  app.lighthouse?.update(env, dt, app.mode === 'play' ? player.pos : null, camera.position);
+  app.treehouse.update(env, dt, who, camera.position);
+  app.factory?.update(env, dt, who, camera.position, audio);
+  app.trail?.update(env, dt, who, audio);
+  app.lighthouse?.update(env, dt, who, camera.position);
   app.boats?.update(dt); app.nature?.update(env, camera.position);
-  app.khata?.update(env, dt, app.mode === 'play' ? player.pos : null, camera.position);
+  app.khata?.update(env, dt, who, camera.position);
   app.cedar?.update(env, dt, camera.position);
   app.shore?.update(env, dt, camera.position);
   app.village.update(env, dt);
@@ -589,8 +564,8 @@ function frame() {
   }
   if (env.lampFactor > 0.02) {
     // re-pick the nearest lanterns a few times a second, not every frame
-    if (!lampOrder.length || (frameCount & 15) === 0) {
-      lampOrder.length = 0;
+    if (!lampOrder.length || (frameCount & 15) === 0 || app.lampsDirty) {
+      lampOrder.length = 0; app.lampsDirty = false; lampOrder.push(...app.story.spots);
       for (const p of app.lanternSpots) lampOrder.push(p);
       if (inside <= 0.01) for (const p of th.lampSpots) lampOrder.push(p);
       if (lh?.model) { lampOrder.push(lh.beaconSpot); if (inside <= 0.01) for (const p of lh.lampSpots) lampOrder.push(p); }
@@ -602,7 +577,7 @@ function frame() {
     for (let i = 0; li < app.lampLights.length; i++) {
       const l = app.lampLights[li++], s = lampOrder[i];
       if (!s) { l.intensity = 0; continue; }
-      l.position.copy(s); l.color.copy(s.color || app.LAMP_COL);
+      l.position.copy(s); l.color.copy(s.color || app.LAMP_COL); l.distance = s.range || 16;
       l.intensity = env.lampFactor * (s.indoor ? s.indoor * 1.25 : 6) * (s.fire ? (s.flick || th.fireFlicker || 1) : 0.93 + 0.07 * Math.sin(env.elapsed * 8 + i * 3));
     }
   } else while (li < app.lampLights.length) app.lampLights[li++].intensity = 0;
@@ -629,17 +604,16 @@ function frame() {
   }
   input.endFrame();
 
-  grade.uniforms.uTime.value = env.elapsed;
-  if (atmos.enabled) { camera.updateMatrixWorld(); atmos.update(env, scene.fog.color); }
   {
     const pl = app.player, want = (params.has('dof') || (app.activities?.active && pl?.shot)) && !params.has('nodof') ? 1 : 0;
     dofAmt += (want - dofAmt) * (1 - Math.exp(-(want ? 1.2 : 3) * dt));
     if (pl) _dofFocus.copy(pl.pos).y += 0.9;
-    dof.set(dofAmt * dofAmt * (3 - 2 * dofAmt), pl ? camera.position.distanceTo(_dofFocus) : 5);
+    if (!app.lensHeld) { film.dof.amount = dofAmt * dofAmt * (3 - 2 * dofAmt); film.dof.focus = pl ? camera.position.distanceTo(_dofFocus) : 5; }
   }
-  app.rig?.update(dt);
+  app.story.pre(dt); app.rig?.update(dt); app.story.late(dt);
   scene.updateMatrixWorld(); camera.updateMatrixWorld();
-  if (!window.__noRender) { app.lake.renderReflection(renderer, scene, camera); composer.render(dt); }
+  film.floor = app.player ? app.player.pos.y : 0;
+  if (!window.__noRender) { scene.fog.density = 0.0002; app.lake.renderReflection(renderer, scene, camera); scene.fog.density = 1e-7; film.update(env, app.sky, app.lampLights, app.player?.pos); film.render(dt); }
   fpsAcc += rawDt; fpsN++; window.__frames = frameCount;
   if (fpsAcc > 1) {
     window.__fps = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0;
@@ -655,7 +629,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
+  film.setSize(window.innerWidth, window.innerHeight);
   app.lake?.resize(window.innerWidth, window.innerHeight, renderer.getPixelRatio());
 });
 
@@ -673,7 +647,7 @@ function enterPlay() {
   app.cam.shotW = 1; app.cam.shot = null;
   const h = env.hour;
   const part = h < 5 || h >= 21 ? 'Night' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
-  setTimeout(() => app.activities.toast(resumed ? `Welcome back. ${env.seasonName}, day ${env.day + 1}.` : `${part} in the valley. The treehouse is just behind you.`, 5), 1800);
+  setTimeout(() => app.activities.toast(resumed ? `Welcome back. ${env.seasonName}, day ${env.day + 1}.` : app.story.step === 1 ? 'Nao’s broken frame is in your bag. The lantern works still stand beyond the lake; the map (N) knows the way.' : `${part} in the valley. The treehouse is just behind you.`, app.story.step === 1 ? 7 : 5), 1800);
   canvas.focus();
 }
 
@@ -685,7 +659,12 @@ await step('ready', 100);
 // About (B) with credits, Music & sound (P) with the player's own Spotify / YouTube Music
 panels = initPanels(app);
 app.panels = panels;
-document.getElementById('enter').onclick = enterPlay;
+// the first time in, the story opens the valley; after that only when asked
+app.save = saveGame;
+const enterBtn = document.getElementById('enter'), replayBtn = document.getElementById('replay');
+const openWith = (film) => { try { audio.start(); } catch (e) { console.warn('audio', e); } ui.title.classList.add('hidden'); if (film) app.story.playOpening(() => enterPlay()); else enterPlay(); };
+enterBtn.onclick = () => openWith(!app.story.seen); replayBtn.onclick = () => openWith(true); replayBtn.hidden = !app.story.seen;
+if (params.has('story')) { const v = params.get('story'); if (/^\d$/.test(v)) { app.story.step = +v; app.story.seen = true; app.story.settle(); } }
 // debug camera from URL: ?cam=x,y,z,tx,ty,tz
 if (params.has('cam')) {
   const v = params.get('cam').split(',').map(Number);
@@ -703,6 +682,8 @@ async function prewarm() {
   // output pass): compiled for the screen, every shader would come out in a screen-only variant never used
   try {
     loadMsg.textContent = 'Warming up the valley…';
+    // the sky first: until it is painted nothing has reflections, and every material would be compiled a second time in play
+    env.update(0); updateLighting(0); app.sky.update(env, camera, 0);
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt);
     const done = renderer.compileAsync(scene, camera);      // the programs are chosen now, compiled in the background
@@ -745,7 +726,7 @@ if (params.has('room')) {
 if (params.has('camyaw')) app.cam.yaw = parseFloat(params.get('camyaw'));
 if (params.has('walk')) input.keys.add('w');   // debug: hold W (renders of the walk)
 if (params.has('run')) { input.keys.add('w'); input.keys.add('shift'); }
-if (params.has('debugapp')) { window.__app = app; app.THREE = THREE; window.__frame = () => frame(); window.__post = { composer, rt, atmos, dof, bloom, grade, setPR }; }   // debug: tests inspect state, step frames (window.__noRender skips drawing)
+if (params.has('debugapp')) { window.__app = app; app.THREE = THREE; window.__frame = () => frame(); window.__post = { film, rt, setPR }; }   // debug: tests inspect state, step frames (window.__noRender skips drawing)
 if (params.has('act')) {
   const a = params.get('act'), A = app.activities, th = app.treehouse, st = app.shoreTree;
   if (a === 'bench') A.sit({ seat: th.benchSeat, facing: th.yaw, from: th.benchSeat.clone(), mode: 'sit', relax: true, shot: th.benchShot });

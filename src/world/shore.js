@@ -151,11 +151,14 @@ export class Shore {
     }
     for (let k = 0; k < 4; k++) {
       if (!rocks[k].length) continue;
-      const im = new THREE.InstancedMesh(rockGeos[k], rockMat, rocks[k].length);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-      rocks[k].forEach((r, i) => { e.set((rnd() - 0.5) * 0.3, r.yaw, (rnd() - 0.5) * 0.3); q.setFromEuler(e); m4.compose(new THREE.Vector3(r.x, r.y, r.z), q, new THREE.Vector3(r.s * (0.9 + rnd() * 0.3), r.s * r.sy, r.s)); im.setMatrixAt(i, m4); });
-      im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
-      group.add(im);
+      // by stretches of the coast, so that only those in view (or near enough to shade it) are drawn
+      const parts = Array.from({ length: 14 }, () => []);
+      rocks[k].forEach((r) => { e.set((rnd() - 0.5) * 0.3, r.yaw, (rnd() - 0.5) * 0.3); q.setFromEuler(e); m4.compose(new THREE.Vector3(r.x, r.y, r.z), q, new THREE.Vector3(r.s * (0.9 + rnd() * 0.3), r.s * r.sy, r.s)); parts[Math.min(13, Math.floor((Math.atan2(r.z - PLAY_CENTER.z, r.x - PLAY_CENTER.x) / (2 * Math.PI) + 0.5) * 14))].push(m4.clone()); });
+      for (const l of parts) {
+        if (!l.length) continue;
+        const im = new THREE.InstancedMesh(rockGeos[k], rockMat, l.length); l.forEach((m, i) => im.setMatrixAt(i, m)); im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); group.add(im);
+      }
     }
     this.rockCount = rocks.reduce((a, b) => a + b.length, 0);
     this.makeDriftwood(rnd, colliders);

@@ -178,38 +178,52 @@ export class Smoke {
     // a chimney marked dynamic can start and stop (its smoking flag is read every frame, and the plume fades)
     this.chimneys = chimneys.filter((c) => c.smoking || c.dynamic);
     for (const c of this.chimneys) c.amt = c.smoking ? 1 : 0;
-    const per = 26;
+    const per = 34;
     this.N = this.chimneys.length * per;
     this.parts = [];
     const rnd = mulberry32(8);
-    for (let i = 0; i < this.N; i++) this.parts.push({ c: this.chimneys[Math.floor(i / per)], age: rnd() * 9, life: 7 + rnd() * 4, ox: rnd() - 0.5, oz: rnd() - 0.5 });
+    for (let i = 0; i < this.N; i++) this.parts.push({ c: this.chimneys[Math.floor(i / per)], age: ((i % per) / per) * 13, life: 13, ox: rnd() - 0.5, oz: rnd() - 0.5, k: 0.8 + rnd() * 0.4 });
     const geo = new THREE.PlaneGeometry(1, 1);
-    this.mat = new THREE.MeshBasicMaterial({ map: softDot(), transparent: true, depthWrite: false, color: '#d9d2cf', opacity: 0.35, fog: true });
+    this.info = new THREE.InstancedBufferAttribute(new Float32Array(this.N * 3), 3); this.info.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aInfo', this.info);
+    for (let i = 0; i < this.N; i++) this.info.setZ(i, rnd() * 40);
+    // each puff is a scrap of curling cloud: noise eats its edge as it ages, the sun lights the side it stands on
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uSun: { value: new THREE.Color() }, uAmb: { value: new THREE.Color() }, uSunV: { value: new THREE.Vector3() } },
+      vertexShader: 'attribute vec3 aInfo; varying vec2 vUv; varying vec3 vI; void main(){ vUv = uv * 2.0 - 1.0; vI = aInfo; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 uSun, uAmb, uSunV; varying vec2 vUv; varying vec3 vI;
+        float h(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        void main(){
+          float r = length(vUv); if (r > 1.0) discard;
+          float a = vI.z * 0.7 + vI.y * 1.1, c = cos(a), s = sin(a); vec2 q = mat2(c, -s, s, c) * vUv * 1.7 + vI.z;
+          float d = n(q) * 0.5 + n(q * 2.3 + 4.0) * 0.3 + n(q * 5.1 - vI.y) * 0.2;
+          float body = smoothstep(1.0, 0.1, r + (0.5 - d) * 0.95);
+          vec3 N = normalize(vec3(vUv + (d - 0.5) * 0.9, sqrt(max(0.05, 1.0 - r * r))));
+          float w = 0.5 + 0.5 * dot(N, uSunV), back = pow(max(-uSunV.z, 0.0), 4.0);
+          gl_FragColor = vec4(uAmb * (0.55 + 0.35 * N.y) + uSun * (0.42 * w * w + 0.7 * back * (1.0 - body)), body * vI.x);
+        }` });
     this.mesh = new THREE.InstancedMesh(geo, this.mat, this.N);
-    this.mesh.frustumCulled = false;
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = 4;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     scene.add(this.mesh);
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3();
   }
   update(dt, env, camera) {
     this.q.copy(camera.quaternion);
-    this.mat.color.copy(env.pal.hor).lerp(new THREE.Color('#e8e2dc'), 0.5).multiplyScalar(0.6 + 0.4 * (1 - env.nightFactor));
+    const U = this.mat.uniforms, up = THREE.MathUtils.smoothstep(env.sunDir.y, -0.05, 0.08);
+    U.uSun.value.copy(env.pal.sun).multiplyScalar(up * (1 - env.rain * 0.7)); U.uAmb.value.copy(env.pal.amb); U.uSunV.value.copy(env.sunDir).transformDirection(camera.matrixWorldInverse);
     for (const c of this.chimneys) if (c.dynamic) c.amt += ((c.smoking ? 1 : 0) - c.amt) * Math.min(1, dt * 0.6);
     let i = 0;
     for (const p of this.parts) {
-      p.age += dt;
-      if (p.age > p.life) { p.age = 0; }
-      const t = p.age / p.life;
-      const sc = p.c.scale || 1;            // a ship's funnel: bigger puffs, rising faster
-      const rise = p.age * 0.9 * sc;
-      this.v.set(p.c.pos.x + p.ox * 0.3 * sc + env.wind * rise * 0.9 + Math.sin(p.age * 0.8 + p.ox * 5) * 0.3 * t * sc, p.c.pos.y + rise, p.c.pos.z + p.oz * 0.3 * sc + Math.cos(p.age * 0.6) * 0.2 * t * sc);
-      const s = (0.5 + t * 3.2) * sc;
-      const a = Math.sin(t * Math.PI) * (1 - env.rain * 0.5) * p.c.amt;
-      this.s.set(s * a + 0.001, s * a + 0.001, 1);
-      this.m4.compose(this.v, this.q, this.s);
-      this.mesh.setMatrixAt(i++, this.m4);
+      p.age += dt; if (p.age > p.life) p.age -= p.life;
+      const t = p.age / p.life, sc = p.c.scale || 1;            // a ship's funnel: bigger puffs, rising faster
+      // hot out of the flue it goes straight up; as it cools the breeze takes it and it spreads
+      const rise = (2.1 * p.age - 0.062 * p.age * p.age) * 0.62 * sc, lean = env.wind * p.age * p.age * 0.085 * sc, wob = Math.sin(p.age * 0.9 + env.elapsed * 0.3 + p.ox * 3);
+      this.v.set(p.c.pos.x + (p.ox * (0.12 + t * 1.3) + wob * 0.35 * t) * sc + lean, p.c.pos.y + rise, p.c.pos.z + (p.oz * (0.12 + t * 1.3) + Math.cos(p.age * 0.7 + p.oz * 4) * 0.3 * t) * sc + lean * 0.25);
+      const s = (0.42 + 3.6 * Math.pow(t, 0.8)) * sc * p.k;
+      this.info.setX(i, Math.min(1, t * 14) * Math.pow(1 - t, 1.5) * 0.5 * (1 - env.rain * 0.4) * p.c.amt); this.info.setY(i, p.age * 0.35);
+      this.s.set(s, s, 1); this.m4.compose(this.v, this.q, this.s); this.mesh.setMatrixAt(i++, this.m4);
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = true; this.info.needsUpdate = true;
   }
 }
 

@@ -15,9 +15,10 @@ const fresh = !page || process.env.RELOAD;
 if (!page) { ctx = browser.contexts()[0]; page = await ctx.newPage(); }
 await page.setViewportSize({ width: 1280, height: 720 });
 page.on('pageerror', (e) => console.log('pageerror', e.message, (e.stack || '').split('\n').slice(1, 3).join(' ')));
-page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/X3577|X4000|powerPreference|404/.test(m.text())) console.log(m.type(), m.text().slice(0, 1500)); });
+const said = new Set(); page.on('console', (m) => { const k = m.text().slice(0, 90); if (said.has(k)) return; said.add(k); if (['error', 'warning'].includes(m.type()) && !/X3577|X4000|X3595|powerPreference|404/.test(m.text())) console.log(m.type(), m.text().slice(0, 900)); });
 if (fresh) await page.goto(BASE + '?debugapp&warm&play&frames=2&fixed=0.033&noprewarm&hour=15' + (process.env.Q || ''), { waitUntil: 'domcontentloaded' });
-await page.waitForFunction(() => window.__ready === true && window.__still === true, null, { timeout: 180000 });
+// a script that breaks while the world is building never gets ready: say so at once
+await Promise.race([page.waitForFunction(() => window.__ready === true && window.__still === true, null, { timeout: 80000 }), new Promise((_, no) => page.on('pageerror', (e) => setTimeout(() => no(e), 300)))]).catch((e) => { console.log('not ready:', String(e.message).slice(0, 200)); process.exit(1); });
 if (process.env.SHADER) await page.evaluate(async () => { const m = await import('/src/world/water.js?x=' + Date.now()), w = window.__app.lake.mirror.material; w.vertexShader = m.WaterShader.vertexShader; w.fragmentShader = m.WaterShader.fragmentShader; w.needsUpdate = true; });
 if (process.env.JS) console.log('js:', JSON.stringify(await page.evaluate(process.env.JS)));
 for (const v of views) {
@@ -25,7 +26,7 @@ for (const v of views) {
   const r = await page.evaluate(async ({ n, FR, focus, KH }) => {
     const a = window.__app, c = a.camera, g = (x, z) => Math.max(0, a.terrain.height(x, z));
     if (n[6] != null) a.env.hour = n[6];
-    if (n[7] != null) { a.env.season = n[7]; a.env.seasonBlend = n[7]; }
+    if (n[7] != null) { a.env.season = n[7]; a.env.seasonBlend = n[7]; a.env.update(0); a.lake.iceStarted = undefined; }
     a.env.forcedWeather = n[8] ? 'rain' : 'clear'; a.env.rain = n[8] || 0;
     a.debugCam = true;
     c.fov = 55; c.updateProjectionMatrix();

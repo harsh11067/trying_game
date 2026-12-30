@@ -18,6 +18,7 @@
 }
 
 :root {
+  color-scheme: dark; scrollbar-color: rgba(239, 206, 178, 0.35) transparent; scrollbar-width: thin;
   --ink: #fff7ee;
   --ink-dim: rgba(255, 247, 238, 0.66);
   --ink-faint: rgba(255, 247, 238, 0.42);
@@ -66,6 +67,31 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: var(--fs-display); 
 #enter:hover { background: rgba(255, 240, 230, 0.2); transform: translateY(-1px); }
 .hint { font-size: var(--fs-caption); line-height: 1.5; color: var(--ink-dim); letter-spacing: 0.04em; margin-top: 18px; }
 
+#replay { margin-top: 26px; color: var(--ink-dim); font-size: var(--fs-ui); }
+#replay[hidden] { display: none; }
+#replay:hover { color: var(--ink); }
+
+/* ---------------------------------------------------------------- the films */
+#film:focus { outline: none; }
+#film { position: fixed; inset: 0; z-index: 9; cursor: default; --bar: max(8vh, calc((100vh - 100vw / 2.2) / 2)); --bar-h: min(var(--bar), 15vh); }
+#film .bar-top, #film .bar-bottom { position: absolute; left: 0; right: 0; height: var(--bar-h); background: #000; animation: film-bar 1.4s cubic-bezier(.3,0,.1,1) both; }
+#film .bar-top { top: 0; transform-origin: top; }
+#film .bar-bottom { bottom: 0; transform-origin: bottom; }
+@keyframes film-bar { from { transform: scaleY(0); } }
+.film-words { position: absolute; left: 50%; bottom: calc(var(--bar-h) + 4.2vh); transform: translateX(-50%); width: min(88vw, 46rem); margin: 0; text-align: center; text-wrap: balance; font-family: var(--serif); font-size: clamp(1.1875rem, 2.05vw, 1.75rem); line-height: 1.55; color: #fff8ee; text-shadow: 0 0 2px rgba(0,0,0,0.55), 0 1px 14px rgba(0,0,0,0.75), 0 0 46px rgba(0,0,0,0.5); opacity: 0; transition: opacity 0.26s ease; }
+.film-words.on { opacity: 1; transition: opacity 0.9s ease; }
+.film-words.epigraph { bottom: 50%; transform: translate(-50%, 50%); font-size: clamp(1.375rem, 2.6vw, 2.125rem); }
+.film-words.said { color: #ffd9b4; }
+.film-words.page { width: min(86vw, 38rem); line-height: 1.7; }
+.film-words.card { bottom: 50%; transform: translate(-50%, 50%); line-height: 1.1; }
+.film-title { display: block; font-size: clamp(3.5rem, 8.5vw, 6.75rem); letter-spacing: -0.01em; }
+.film-title.small { font-size: clamp(2.75rem, 6vw, 4.75rem); }
+.film-sub { display: block; margin-top: 0.7em; font-size: clamp(1.125rem, 2vw, 1.5rem); color: rgba(255, 247, 238, 0.8); }
+#film-skip { position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: max(14px, calc(var(--bar-h) / 2 - 22px)); min-height: 44px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 10px; font-family: var(--sans); font-size: var(--fs-ui); color: rgba(255, 247, 238, 0.82); background: none; border: 0; border-radius: 999px; cursor: pointer; transition: color 0.2s; }
+#film-skip:hover { color: #fff; }
+.filming #hud, .filming #title, .filming #dock { visibility: hidden; opacity: 0; transition: none; }
+@media (prefers-reduced-motion: reduce) { #film .bar-top, #film .bar-bottom { animation: none; } }
+
 /* ---------------------------------------------------------------- HUD */
 #hud { position: fixed; inset: 0; pointer-events: none; transition: opacity 1.2s ease, visibility 1.2s; z-index: 5; }
 #clock { position: absolute; top: 22px; left: 26px; display: flex; gap: 14px; align-items: baseline; font-family: var(--serif); font-size: var(--fs-clock); line-height: 1.2; text-shadow: 0 1px 12px rgba(0,0,0,0.5); opacity: 0.9; }
@@ -75,11 +101,12 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: var(--fs-display); 
 #journal { position: absolute; top: 24px; right: 28px; text-align: end; font-family: var(--serif); font-size: 1.0625rem; line-height: 1.5; color: var(--ink-dim); text-shadow: 0 1px 10px rgba(0,0,0,0.5); font-variant-numeric: tabular-nums; }
 #journal b { color: var(--ink); font-weight: 500; }
 #prompt { position: absolute; left: 50%; bottom: 13%; transform: translate(-50%, 8px); display: flex; gap: 12px; align-items: center; font-family: var(--serif); font-size: var(--fs-toast); line-height: 1.3; white-space: nowrap; opacity: 0; transition: opacity 0.35s ease, transform 0.35s ease; text-shadow: 0 1px 14px rgba(0,0,0,0.6); }
+#hud:not(:has(#help.hidden)) #prompt { bottom: max(13%, 150px); }      /* above the key list while it shows */
 #prompt.show { opacity: 1; transform: translate(-50%, 0); }
 kbd { font-family: var(--sans); font-size: var(--fs-label); font-weight: 500; line-height: 1.4; padding: 2px 8px; border: 1px solid rgba(255,255,255,0.45); border-radius: 6px; background: rgba(0,0,0,0.18); color: var(--ink); white-space: nowrap; }
 #toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 44rem); text-align: center; font-family: var(--serif); font-size: var(--fs-toast); line-height: 1.35; text-wrap: balance; opacity: 0; transition: opacity 0.8s ease; text-shadow: 0 1px 16px rgba(0,0,0,0.6); }
 #toast.show { opacity: 1; }
-#help { position: absolute; left: 26px; bottom: 22px; max-width: calc(100vw - 480px); font-size: var(--fs-caption); line-height: 2; color: var(--ink-dim); transition: opacity 0.6s ease, visibility 0.6s; text-shadow: 0 1px 8px rgba(0,0,0,0.6); }
+#help { position: absolute; left: 26px; bottom: 22px; max-width: min(calc(100vw - 660px), 46rem); font-size: var(--fs-caption); line-height: 2; color: var(--ink-dim); transition: opacity 0.6s ease, visibility 0.6s; text-shadow: 0 1px 8px rgba(0,0,0,0.6); }
 #help kbd { padding: 1px 6px; }
 #hud-buttons { position: absolute; right: 24px; bottom: 22px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: calc(100vw - 48px); pointer-events: auto; transition: opacity 0.6s ease; }
 #fade { position: fixed; inset: 0; background: #07050b; opacity: 0; pointer-events: none; transition: opacity 1.8s ease; z-index: 8; }
@@ -230,9 +257,11 @@ code { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-size:
 .tn-fish { position: absolute; top: -7px; width: 10px; height: 20px; margin-left: -5px; border-radius: 6px; background: #ffd6a8; box-shadow: 0 0 12px rgba(255,200,150,0.8); left: 0; }
 .tn-label { margin-top: 14px; font-family: var(--serif); font-size: 1.125rem; line-height: 1.4; color: var(--ink-dim); text-shadow: 0 1px 10px rgba(0,0,0,0.6); }
 
-.clean #title, .clean #loading, .clean #hud, .clean #dock, .clean #map { display: none !important; }
+.clean #film-skip, .clean #title, .clean #loading, .clean #hud, .clean #dock, .clean #map { display: none !important; }
 @media (max-width: 720px) { #help { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }
 
 /* ?fps meter */
 #fps-meter { position: fixed; left: 10px; top: 10px; z-index: 30; padding: 4px 9px; border-radius: 8px; background: rgba(10, 8, 14, 0.62); color: var(--ink); font-family: var(--sans); font-size: var(--fs-label); font-variant-numeric: tabular-nums; pointer-events: none; }
+/* a short window (a phone on its side): messages keep to the right of the key list */
+@media (max-height: 520px) { #hud:not(:has(#help.hidden)) #toast { left: auto; right: 22px; transform: none; width: calc(100vw - 270px); text-align: right; font-size: 1.0625rem; } }

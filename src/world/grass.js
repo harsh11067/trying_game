@@ -2,11 +2,12 @@
 // Instances live in a fixed tile; the vertex shader wraps them around the focus point
 // and reads ground height + masks from baked textures, so nothing is touched on the CPU per frame.
 import * as THREE from 'three';
+import { GLSL_SUNSHADE } from '../render/shadows.js';
 import { GLSL_NOISE, mulberry32 } from '../core/noise.js';
+import { trackU, GLSL_TRACKS } from '../render/ground.js';
 import { MAP_SIZE, MAP_ORIGIN } from './terrain.js';
 import { CEDAR_WOOD } from './layout.js';
 
-const PETAL_SUMMER = new THREE.Color('#ffd54a'), PETAL_AUTUMN = new THREE.Color('#b48cff');
 
 export const COMMON = /* glsl */`
   uniform sampler2D uHeight; uniform sampler2D uGround;
@@ -14,7 +15,7 @@ export const COMMON = /* glsl */`
   uniform vec3 uFocus; uniform float uTile; uniform float uTime; uniform float uWind;
   uniform vec4 uPush; // trample centre xz, flatten strength (0 = just part, 1 = lie flat), radius
   uniform vec3 uPushAx; // flattened bed: long axis (xz, unit) and how much longer it is than wide
-  ${GLSL_NOISE}
+  ${GLSL_NOISE}${GLSL_TRACKS}
   // under the old cedars the floor is moss and ferns: only a little grass where the light gets in
   float cedarKeep(vec2 p) { return 1.0 - 0.8 * (1.0 - smoothstep(${(CEDAR_WOOD.r * 0.7).toFixed(1)}, ${CEDAR_WOOD.r.toFixed(1)}, distance(p, vec2(${CEDAR_WOOD.x.toFixed(1)}, ${CEDAR_WOOD.z.toFixed(1)})))); }
   vec2 wrapPos(vec2 p){
@@ -26,30 +27,29 @@ export const COMMON = /* glsl */`
 
 // Sun shadow for custom shaders (single hardware-PCF tap from the sun's shadow map).
 export const SHADOW_VERT = /* glsl */`
-  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
     uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
-    varying vec4 vSunShadow;
-    void setShadowCoord(vec3 wp){ vSunShadow = directionalShadowMatrix[ 0 ] * vec4(wp, 1.0); }
+    varying vec3 vSunShadow, vSunFar;
+    void setShadowCoord(vec3 wp){ vSunShadow = (directionalShadowMatrix[ 0 ] * vec4(wp, 1.0)).xyz; vSunFar = (directionalShadowMatrix[ 1 ] * vec4(wp, 1.0)).xyz; }
   #else
     void setShadowCoord(vec3 wp){}
   #endif
 `;
 export const SHADOW_FRAG = /* glsl */`
-  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
-    #if defined( SHADOWMAP_TYPE_PCF )
-      uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
-    #else
-      uniform sampler2D directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
-    #endif
-    varying vec4 vSunShadow;
+  struct DirectionalLight { vec3 direction; vec3 color; };
+  #if NUM_DIR_LIGHTS > 0
+    uniform DirectionalLight directionalLights[ NUM_DIR_LIGHTS ];
+  #endif
+  ${GLSL_SUNSHADE}
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1 && defined( SHADOWMAP_TYPE_PCF )
+    uniform sampler2DShadow directionalShadowMap[ NUM_DIR_LIGHT_SHADOWS ];
+    varying vec3 vSunShadow, vSunFar;
+    // leaves and blades take two taps, turned from pixel to pixel: soft enough for such thin things
     float sunShadow(){
-      vec3 c = vSunShadow.xyz / vSunShadow.w;
-      if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
-      #if defined( SHADOWMAP_TYPE_PCF )
-        return texture(directionalShadowMap[ 0 ], vec3(c.xy, c.z - 0.0015));
-      #else
-        return step(c.z - 0.0015, unpackRGBAToDepth(texture2D(directionalShadowMap[ 0 ], c.xy)));
-      #endif
+      float phi = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, k = ssIn(vSunShadow), s = 1.0; vec2 o = vec2(cos(phi), sin(phi)) * 0.0011;
+      if (k > 0.0) s = 0.5 * (textureLod(directionalShadowMap[ 0 ], vec3(vSunShadow.xy + o, vSunShadow.z - 0.0005), 0.0) + textureLod(directionalShadowMap[ 0 ], vec3(vSunShadow.xy - o * 0.5, vSunShadow.z - 0.0005), 0.0));
+      if (k < 1.0) { float f = ssIn(vSunFar) > 0.0 ? textureLod(directionalShadowMap[ 1 ], vec3(vSunFar.xy + o * 0.9, vSunFar.z - 0.0012), 0.0) : 1.0; s = mix(f, s, k); }
+      return s * cloudShade(vSunFar.xy, directionalLights[ 1 ].color);
     }
   #else
     float sunShadow(){ return 1.0; }
@@ -110,7 +110,7 @@ export class Grass {
       uSunDir: { value: new THREE.Vector3() },
       uSunCol: { value: new THREE.Color() },
       uAmb: { value: new THREE.Color() },
-      uSnow: { value: 0 },
+      uSnow: { value: 0 }, ...trackU,
       uWet: { value: 0 },
       uCamFwd: { value: new THREE.Vector3(0, 0, -1) },
       fogColor: { value: new THREE.Color() },
@@ -127,7 +127,7 @@ export class Grass {
     this.density = 1;
 
     // ---- wildflowers: little crossed quads with a dot of colour
-    this.flowers = this.makeFlowers(scene, opts.flowers ?? 9000, 98);
+    this.flowers = this.makeFlowers(scene, opts.flowers ?? 30000, 76);
   }
 
   makeLayer(scene, { count, tile, segs, width, ring, seed }) {
@@ -186,11 +186,12 @@ export class Grass {
           height *= mix(1.0, 0.38 + 0.12 * patchN, lawn) * mix(1.0, 1.35 + 0.9 * aOff.w * aOff.w, tall);
           // the open meadow is kept a little shorter so its flowers and broad-leaf plants show
           height *= 1.0 - 0.2 * (1.0 - lawn) * (1.0 - tall);
-          height *= 1.0 - uSnow * 0.65;
+          height *= mix(1.0, step(fract(aOff.z * 3.71 + aOff.w * 9.13), 0.045 * smoothstep(0.35, 0.75, patchN)) * (0.55 + 0.6 * fract(aOff.z * 5.3)), smoothstep(0.2, 0.85, uSnow));      // under deep snow only a few dry stalks stand out
+          vec4 tk = trkAt(base); float trod = clamp(max(tk.r, tk.b * 1.15), 0.0, 1.0);
           vec3 p = position;
           float t = p.y;
           p.y *= height;
-          p.x *= (0.8 + aOff.w * 0.6) * mix(1.0, 0.75, lawn) * mix(1.0, 1.25, tall);
+          p.x *= (1.0 - 0.55 * uSnow) * (0.8 + aOff.w * 0.6) * mix(1.0, 0.75, lawn) * mix(1.0, 1.25, tall);
           // orient blade; a slightly curved cross-section gives each blade a rounded normal
           float a = aOff.z;
           mat2 rot = mat2(cos(a), -sin(a), sin(a), cos(a));
@@ -215,9 +216,9 @@ export class Grass {
           float pdL = length(pdV), pdA = atan(pdV.y, pdV.x + 1e-5);
           float pdR = uPush.w * (0.86 + 0.1 * sin(pdA * 3.0 + 1.3) + 0.07 * sin(pdA * 5.0 + 0.4));   // ragged, not a disc
           float flatK = uPush.z * smoothstep(pdR * 1.25, pdR * 0.3, pdL);
-          p.y *= mix(1.0, 0.1, flatK);
+          p.y *= mix(1.0, 0.1, flatK) * (1.0 - 0.8 * trod); p.xz += vec2(sin(aOff.z * 2.0), cos(aOff.z * 2.0)) * trod * t * height * 0.7;       // and where someone has walked it stays down
           p.xz += normalize(away + 0.0001) * flatK * t * height * 0.75;
-          vec3 wp = vec3(base.x, h - 0.04, base.y) + p;
+          vec3 wp = vec3(base.x, h - 0.07, base.y) + p;
           vT = t; vWP = wp; vVar = aOff.w; vSnow = uSnow; vPatch = clamp(patchN * 0.55 + (snoise(base * 0.017 + 3.1) * 0.5 + 0.5) * 0.7 - 0.12, 0.0, 1.0); vZone = zone;  // vPatch: small tufts + broad field-scale patches
           vShade = gust;
           vCanopy = gm.g;
@@ -228,7 +229,7 @@ export class Grass {
       fragmentShader: /* glsl */`
         #include <common>
         #include <packing>
-        #include <lights_pars_begin>
+
         ${SHADOW_FRAG}
         ${FOLIAGE_LIGHT}
         uniform vec3 uBase, uTip, uSunDir, uSunCol, uAmb; uniform float uWet;
@@ -242,7 +243,7 @@ export class Grass {
           // a few dry, straw-coloured blades and broad patches of deeper and lighter green
           float dry = smoothstep(0.8, 0.95, fract(vVar * 7.13));
           tipC = mix(tipC, vec3(0.62, 0.53, 0.32), dry * (0.55 + tall * 0.3));
-          tipC *= vec3(0.84, 1.0, 0.8);   // deeper, cooler green than the raw season tip colour
+          tipC *= vec3(0.94, 1.0, 0.84);
           tipC *= mix(vec3(0.6, 0.78, 0.64), vec3(1.04, 1.0, 0.82), smoothstep(0.15, 0.85, vPatch));
           // blade-to-blade variety so the field never reads as one flat green
           tipC *= mix(vec3(0.84, 0.95, 0.9), vec3(1.06, 1.02, 0.84), fract(vVar * 4.7)) * (0.84 + 0.26 * fract(vVar * 11.3));
@@ -254,7 +255,7 @@ export class Grass {
           col *= (0.85 + 0.3 * vShade) * 0.8;
           // under the canopy: little sky light reaches the tufts
           col *= mix(vec3(1.0), vec3(0.5, 0.56, 0.55), smoothstep(0.1, 0.7, vCanopy));
-          col = mix(col, vec3(0.86,0.9,0.95), vSnow * smoothstep(0.3, 0.9, vT) * 0.7);
+          col = mix(col, vec3(0.40, 0.31, 0.19) * (0.55 + 0.7 * fract(vVar * 11.3)) * (0.5 + 0.6 * vT), smoothstep(0.15, 0.7, vSnow)); col = mix(col, vec3(0.60, 0.63, 0.68), smoothstep(0.3, 0.9, vSnow) * (0.15 + 0.6 * vT));     // winter: last year's straw
           vec3 N = normalize(gl_FrontFacing ? vN : -vN);
           N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.35));
           float ao = 0.36 + 0.64 * smoothstep(0.0, 0.75, vT);
@@ -281,72 +282,76 @@ export class Grass {
     this.flora?.setDensity(f);
   }
 
+  // Wildflowers as they grow: thin stems with small heads, each kind keeping to its own patches. Seen from standing height a
+  // meadow in flower is specks of colour; the petals are there when you kneel down to them.
   makeFlowers(scene, count, tile) {
-    const uniforms = { ...this.uniforms, uTile: { value: tile }, uPetalA: { value: new THREE.Color('#f7f2ff') }, uPetalB: { value: new THREE.Color('#ffb3cf') }, uShow: { value: 1 } };
-    const geo = new THREE.InstancedBufferGeometry();
-    const q = new THREE.PlaneGeometry(0.16, 0.16);
-    q.translate(0, 0.08, 0);
-    const q2 = q.clone().rotateY(Math.PI / 2);
-    const merged = new THREE.BufferGeometry();
-    const pos = new Float32Array([...q.attributes.position.array, ...q2.attributes.position.array]);
-    const uv = new Float32Array([...q.attributes.uv.array, ...q2.attributes.uv.array]);
-    const idx = [...q.index.array, ...Array.from(q2.index.array, (i) => i + 4)];
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    const rnd = mulberry32(99);
-    const offs = new Float32Array(count * 4);
+    const uniforms = { ...this.uniforms, uTile: { value: tile }, uShow: { value: 1 }, uSeason: { value: new THREE.Vector4(1, 0, 0, 0) } };
+    const geo = new THREE.InstancedBufferGeometry(), pos = [], uv = [], idx = [], part = [];
+    const quad = (v, p) => { const b = pos.length / 3; v.forEach((c, i) => { pos.push(...c); uv.push(i & 1, i >> 1); part.push(p); }); idx.push(b, b + 1, b + 3, b, b + 3, b + 2); };
+    quad([[-0.0028, 0, 0], [0.0028, 0, 0], [-0.0022, 1, 0], [0.0022, 1, 0]], 0); quad([[0, 0, -0.0028], [0, 0, 0.0028], [0, 1, -0.0022], [0, 1, 0.0022]], 0);   // the stem, seen from two sides
+    quad([[-1, 0, -1], [1, 0, -1], [-1, 0, 1], [1, 0, 1]], 1);                                                                                  // the open face of the flower
+    quad([[-1, -0.45, 0], [1, -0.45, 0], [-1, 0.45, 0], [1, 0.45, 0]], 2);                                                                      // and its side: cup, bell or ball
+    quad([[-0.014, 0.16, 0.004], [0.004, 0.2, 0], [-0.05, 0.34, 0.02], [-0.036, 0.36, 0.012]], 0);                                                    // a leaf on the stem
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1)); geo.setIndex(idx);
+    const rnd = mulberry32(99), offs = new Float32Array(count * 4);
     for (let i = 0; i < count; i++) { offs[i * 4] = (rnd() - 0.5) * tile; offs[i * 4 + 1] = (rnd() - 0.5) * tile; offs[i * 4 + 2] = rnd() * 6.28; offs[i * 4 + 3] = rnd(); }
-    geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(offs, 4));
-    geo.instanceCount = count;
+    geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(offs, 4)); geo.instanceCount = count;
     const mat = new THREE.ShaderMaterial({
-      uniforms, side: THREE.DoubleSide, transparent: false,
+      uniforms, side: THREE.DoubleSide, lights: true,
       vertexShader: /* glsl */`
-        ${COMMON}
-        attribute vec4 aOff; varying vec2 vUv; varying float vVar; varying vec3 vWP; uniform float uShow;
+        ${COMMON} ${SHADOW_VERT}
+        attribute vec4 aOff; attribute float aPart; varying vec2 vUv; varying float vVar, vKind, vPart; varying vec3 vWP, vN; uniform float uShow; uniform vec4 uSeason; uniform vec3 uCamFwd, uSunDir;
         void main(){
-          vec2 base = wrapPos(aOff.xy);
-          vec4 gm = groundM(base);
-          float h = groundH(base);
-          float patchN = smoothstep(0.1, 0.55, snoise(base * 0.045 + 7.0));
-          float meadow = smoothstep(0.12, 0.4, gm.b) * (1.0 - smoothstep(0.62, 0.95, gm.b));
-          float keep = max(patchN, meadow * step(0.45, aOff.w)) * (1.0 - gm.r) * (1.0 - gm.g) * (1.0 - gm.a) * step(0.4, h) * uShow;
-          keep *= smoothstep(uTile * 0.5, uTile * 0.5 - 8.0, distance(base, uFocus.xz));
-          vec3 p = position * keep * (0.7 + aOff.w * 0.7);
-          float a = aOff.z; p.xz = mat2(cos(a), -sin(a), sin(a), cos(a)) * p.xz;
-          p.y += (0.18 + aOff.w * 0.22 + meadow * (0.16 + 0.22 * aOff.w)) * keep;
-          float sway = sin(uTime * 2.0 + aOff.z * 5.0) * 0.04 * uWind * keep;
-          p.x += sway;
-          vec3 wp = vec3(base.x, h, base.y) + p;
-          vUv = uv; vVar = aOff.w; vWP = wp;
-          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+          vec2 base = wrapPos(aOff.xy), toB = base - cameraPosition.xz; float d = length(toB); if (dot(toB, uCamFwd.xz) < -1.5 || uShow < 0.02) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+          vec4 gm = groundM(base); float h = groundH(base), r = aOff.w;
+          // five kinds, each strongest where its own slow noise is: ox-eye daisy, buttercup, red clover, bellflower, wild carrot
+          float k0 = snoise(base * 0.031 + 7.0), k1 = snoise(base * 0.027 + 31.0), k2 = snoise(base * 0.045 + 53.0), k3 = snoise(base * 0.038 + 71.0), k4 = snoise(base * 0.024 + 97.0);
+          vec4 a = vec4(k0 + 0.10, k1 + 0.25 * uSeason.x, k2, k3 + 0.15 * uSeason.y); float best = a.x; vKind = 0.0; if (a.y > best) { best = a.y; vKind = 1.0; } if (a.z > best) { best = a.z; vKind = 2.0; } if (a.w > best) { best = a.w; vKind = 3.0; } if (k4 + 0.2 * (uSeason.y + uSeason.z) > best) { best = k4; vKind = 4.0; }
+          float j = fract(r * 57.3); if (j < 0.18) vKind = floor(fract(r * 131.7) * 5.0);                                     // strays
+          float dense = smoothstep(0.12, 0.62, best) * 0.92 + 0.06, wild = smoothstep(0.1, 0.35, gm.b) * (1.0 - 0.5 * smoothstep(0.7, 0.95, gm.b));
+          float keep = step(fract(r * 17.9), dense * wild * uShow * (1.0 - gm.r) * (1.0 - smoothstep(0.1, 0.5, gm.g)) * (1.0 - gm.a)) * step(0.4, h) * smoothstep(uTile * 0.5, uTile * 0.5 - 8.0, distance(base, uFocus.xz));
+          if (keep < 0.01) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+          float tallK = vKind < 0.5 ? 0.46 : vKind < 1.5 ? 0.40 : vKind < 2.5 ? 0.27 : vKind < 3.5 ? 0.42 : 0.62, H = tallK * (0.72 + 0.5 * fract(r * 7.7)) * (0.8 + 0.35 * gm.b);
+          float R = (vKind < 0.5 ? 0.021 : vKind < 1.5 ? 0.012 : vKind < 2.5 ? 0.013 : vKind < 3.5 ? 0.015 : 0.040) * (0.8 + 0.45 * fract(r * 23.1)); R *= 1.0 + smoothstep(6.0, 34.0, d) * 0.9;      // never thinner than a pixel can show
+          float ca = cos(aOff.z), sa = sin(aOff.z); mat2 rot = mat2(ca, -sa, sa, ca);
+          float gust = snoise(base * 0.035 - vec2(uTime * 0.35, uTime * 0.12)) * 0.5 + 0.5; vec2 lean = vec2(0.8, 0.45) * (gust * uWind * 0.22 + sin(uTime * 2.6 + aOff.z * 5.0) * 0.03 * (0.3 + uWind)) + vec2(ca, sa) * 0.10;
+          vec2 away = base - uPush.xy; float pd = length(away); lean += normalize(away + 1e-4) * smoothstep(uPush.w, 0.0, pd) * 0.8;
+          vec3 p; float t = aPart < 0.5 ? position.y : 1.0; vec3 stem = vec3(lean.x * t * t * H, H * t * (1.0 - 0.25 * dot(lean, lean)), lean.y * t * t * H);
+          if (aPart < 0.5) { p = vec3(position.x, 0.0, position.z); p.xz = rot * p.xz * (1.0 + smoothstep(5.0, 20.0, d) * 1.4); p += stem; vN = normalize(vec3(rot * vec2(0.2, 1.0), 0.4).xzy); }
+          else {
+            // the face looks up and a little to the sun; bells hang; the side card turns to you
+            vec3 up = vKind > 2.5 && vKind < 3.5 ? normalize(vec3(ca * 0.8, -0.35, sa * 0.8)) : normalize(vec3(ca * 0.35 + uSunDir.x * 0.3, 1.0, sa * 0.35 + uSunDir.z * 0.3)), X = normalize(cross(vec3(0.02, 0.1, 1.0), up)), Z = cross(X, up);
+            if (aPart < 1.5) { p = X * position.x * R + Z * position.z * R; vN = up; float rr = length(position.xz); p += up * R * (vKind > 0.5 && vKind < 1.5 ? 0.35 : 0.08) * rr; }
+            else { vec3 e = normalize(vec3(cameraPosition.x - base.x, 0.0, cameraPosition.z - base.y)), S = vec3(e.z, 0.0, -e.x); float side = vKind < 0.5 ? 0.30 : vKind < 1.5 ? 0.9 : vKind < 2.5 ? 2.1 : vKind < 3.5 ? 2.3 : 0.35; p = S * position.x * R + vec3(0.0, position.y * R * side + (vKind > 2.5 && vKind < 3.5 ? -R * 0.7 : vKind > 1.5 && vKind < 2.5 ? R * 0.3 : 0.0), 0.0) + e * R * 0.1; vN = normalize(e + vec3(0.0, 0.7, 0.0)); }
+            p += stem;
+          }
+          vec3 wp = vec3(base.x, h, base.y) + p; vUv = uv; vVar = r; vPart = aPart; vWP = wp; setShadowCoord(wp + vec3(0.0, 0.05, 0.0)); gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
         }`,
       fragmentShader: /* glsl */`
-        uniform vec3 uPetalA, uPetalB, uSunCol, uAmb, fogColor; uniform float fogDensity;
-        varying vec2 vUv; varying float vVar; varying vec3 vWP;
+        #include <common>
+        #include <packing>
+        ${SHADOW_FRAG}
+        uniform vec3 uSunDir, uSunCol, uAmb, uBase, uTip; varying vec2 vUv; varying float vVar, vKind, vPart; varying vec3 vWP, vN;
         void main(){
-          vec2 c = vUv - 0.5;
-          float ang = atan(c.y, c.x);
-          float r = length(c) * 2.0;
-          float petals = 0.55 + 0.35 * cos(ang * 5.0);
-          if (r > petals) discard;
-          // ox-eye white, buttercup yellow, pink, cornflower violet
-          float b = dot(uPetalA, vec3(0.33));
-          vec3 col = vVar < 0.4 ? uPetalA : vVar < 0.62 ? vec3(1.0, 0.82, 0.22) * b : vVar < 0.82 ? uPetalB : vec3(0.58, 0.5, 0.95) * b;
-          col = mix(vec3(1.0, 0.85, 0.35), col, smoothstep(0.12, 0.25, r));
-          vec3 lit = col * (uAmb * 0.9 + uSunCol * 0.6);
-          float dist = length(cameraPosition - vWP);
-          float f = 1.0 - exp(-fogDensity * fogDensity * dist * dist);
-          gl_FragColor = vec4(mix(lit, fogColor, f), 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
+          vec3 col = mix(uBase * 0.8, uTip * 0.8, vUv.y); float thin = 0.0;
+          if (vPart > 0.5) {
+            vec2 c = vUv * 2.0 - 1.0; float r = length(c), a = atan(c.y, c.x), n = fract(sin(dot(floor(vUv * 14.0), vec2(12.9, 78.2)) + vVar * 40.0) * 4375.5); thin = 0.6; float fw = fwidth(r);
+            if (vPart < 1.5) {
+              if (vKind < 0.5) { float k = a * 2.387 + vVar * 9.0, pt = abs(fract(k) - 0.5) * 2.0, e = 0.97 - 0.10 * fract(sin(floor(k) * 12.7) * 43.7); if (r > e || (r > 0.36 && pt > 1.02 - 0.5 * smoothstep(1.0, 0.4, r) * 0.35 + fw)) discard; col = mix(vec3(0.72, 0.42, 0.03) * (0.7 + 0.5 * n), vec3(0.80, 0.80, 0.76) * (0.86 + 0.14 * (1.0 - pt)), smoothstep(0.27, 0.33, r)); }
+              else if (vKind < 1.5) { float pt = 0.80 + 0.2 * abs(cos(a * 2.5 + vVar * 6.0)); if (r > pt) discard; col = mix(vec3(0.46, 0.34, 0.02), vec3(0.80, 0.56, 0.02), smoothstep(0.15, 0.5, r)); }
+              else if (vKind < 2.5) { if (r > 0.92 + 0.12 * n) discard; col = mix(vec3(0.42, 0.10, 0.20), vec3(0.58, 0.24, 0.34), n); }
+              else if (vKind < 3.5) { float pt = 0.70 + 0.3 * abs(cos(a * 2.5)); if (r > pt) discard; col = mix(vec3(0.15, 0.09, 0.30), vec3(0.30, 0.22, 0.56), smoothstep(0.1, 0.8, r)); }
+              else { vec2 q = c * 4.2, f = fract(q) - 0.5; float o = length(f + (fract(sin(dot(floor(q), vec2(27.1, 61.7))) * vec2(431.3, 917.7)) - 0.5) * 0.4); if (r > 0.98 || o > 0.38) discard; col = vec3(0.70, 0.71, 0.62) * (0.8 + 0.3 * n); }
+            } else {
+              float y = vUv.y, x = abs(c.x), w = vKind < 0.5 ? (y > 0.4 ? 0.95 : 0.35) : vKind < 1.5 ? 0.45 + 0.5 * y : vKind < 2.5 ? sqrt(max(0.0, 1.0 - pow(abs(y * 2.0 - 1.0), 2.4))) * 0.95 : vKind < 3.5 ? 0.62 + 0.42 * pow(1.0 - y, 3.0) - 0.35 * smoothstep(0.7, 1.0, y) : y; if (x > w || (vKind > 3.5 && n > 0.62)) discard;
+              col = vKind < 0.5 ? vec3(0.70, 0.70, 0.62) : vKind < 1.5 ? vec3(0.72, 0.50, 0.03) : vKind < 2.5 ? mix(vec3(0.36, 0.09, 0.17), vec3(0.62, 0.28, 0.38), n * 0.6 + 0.4 * y) : vKind < 3.5 ? vec3(0.27, 0.19, 0.52) * (0.75 + 0.35 * abs(cos(c.x * 5.0))) : vec3(0.42, 0.46, 0.30);
+            }
+          }
+          float sh = sunShadow(); vec3 L = normalize(uSunDir), V = normalize(cameraPosition - vWP); float nl = dot(normalize(vN), L); vec3 lit = col * uAmb * 0.95 + col * uSunCol * sh * (max(nl, 0.0) * 0.7 + 0.25 + thin * 0.8 * pow(max(dot(-V, L), 0.0), 3.0));
+          gl_FragColor = vec4(lit, 1.0);
         }`,
     });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.frustumCulled = false;
-    mesh.name = 'flowers';
-    scene.add(mesh);
-    return mesh;
+    const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.name = 'flowers'; mesh.receiveShadow = true; scene.add(mesh); return mesh;
   }
 
   update(env, focus, playerPos, fog, terrain) {
@@ -367,14 +372,15 @@ export class Grass {
     u.uSunDir.value.copy(env.sunDir);
     u.uSunCol.value.copy(env.pal.sun).multiplyScalar(Math.max(0, Math.min(1, env.sunDir.y * 6 + 0.3)) * (1 - env.rain * 0.6));
     u.uAmb.value.copy(env.pal.amb).lerp(env.pal.hor, 0.35).multiplyScalar(1.05);
+    // by night the moon is their light, as it is for everything else (main.js), and the snow throws some of it back up
+    if (env.sunDir.y < -0.05 && env.moonLight) { const k = Math.max(0, Math.min(1, (-env.sunDir.y - 0.05) / 0.11)) * (1 - env.rain * 0.6); u.uSunDir.value.copy(env.moonDir); u.uSunCol.value.copy(env.moonLight).multiplyScalar(k); const m = env.moonLight, b = k * (0.16 + 0.34 * env.snowCover), A = u.uAmb.value; A.r += m.r * b; A.g += m.g * b; A.b += m.b * b; }
     u.uSnow.value = env.snowCover;
     u.uWet.value = terrain.uniforms.uWet.value;
     u.fogColor.value.copy(fog.color);
     u.fogDensity.value = fog.density;
     const fu = this.flowers.material.uniforms;
-    fu.uShow.value = 1 - env.snowCover;
-    // spring: white & pink, summer: white & yellow, autumn: few purple
-    fu.uPetalB.value.set('#ffb3cf').lerp(PETAL_SUMMER, env.summerW).lerp(PETAL_AUTUMN, env.autumnW);
+    fu.uShow.value = (0.85 * env.springW + env.summerW + 0.3 * env.autumnW) * (1 - env.snowCover);
+    fu.uSeason.value.set(env.springW, env.summerW, env.autumnW, env.winterW);
     this.flora?.update(env);
   }
 }

@@ -223,6 +223,9 @@ export class Khata {
   stoke() { this.stoked = 1; }
 
   update(env, dt, player, cam) {
+    // the garden keeps the seasons too: rust in autumn, dry stalks under the snow, the willow bare
+    if (!this.green) { this.green = []; this.root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^T_(Plants|WillowLeaves)/.test(m.name || '') && !this.green.includes(m)) this.green.push(m); }); }
+    const wn = env.snowCover, au = env.autumnW * (1 - wn), key = Math.round(wn * 40) * 100 + Math.round(au * 40); if (key !== this.greenKey) { this.greenKey = key; for (const m of this.green) { const ivy = /Plants2/.test(m.name); m.color.setRGB(1 + (ivy ? -0.45 : 0.35) * wn + 0.45 * au, 1 - (ivy ? 0.5 : 0.3) * wn - 0.22 * au, 1 - 0.35 * wn - 0.4 * au); } if (this.sway) this.sway.visible = wn < 0.5; }
     this.stoked = damp(this.stoked || 0, 0, 0.12, dt); this.spinV = damp(this.spinV || 0, 0, 0.35, dt);
     if (this.wheel && this.spinV > 0.01) this.wheel.rotation[this.wheelAxis] += this.spinV * dt;
     const d = Math.hypot(cam.x - KHATA.x, cam.z - KHATA.z);
