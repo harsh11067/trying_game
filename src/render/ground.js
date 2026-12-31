@@ -84,6 +84,8 @@ export class Tracks {
   // kind 0 boot, 1 hoof, 2 a furrow of length len, 3 cloven; yaw: the way it points
   add(x, z, yaw, kind, strength = 1, size = 1) { const i = this.head; this.a.setXYZW(i, x, z, yaw, kind); this.b.setXYZW(i, this.time, strength, size, 0); this.head = (i + 1) % MAX; this.n = Math.min(MAX, this.n + 1); this.a.needsUpdate = this.b.needsUpdate = true; this.dirty = true; }
   line(x0, z0, x1, z1, strength) { const d = Math.hypot(x1 - x0, z1 - z0); if (d < 0.1 || d > 2.4) return; this.add((x0 + x1) / 2, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0), 2, strength, d * 0.62); }
+  // build the footprints' program behind the loading screen, not at the first step
+  warm() { const r = this.renderer, p = r.getRenderTarget(), n = this.geo.instanceCount; this.geo.instanceCount = 1; r.setRenderTarget(this.rt); r.render(this.scene, this.cam); r.setRenderTarget(p); this.geo.instanceCount = n; this.dirty = true; this.cleared = false; }
   update(dt, env, cam) {
     this.time += dt; this.redrawT -= dt; const U = this.mat.uniforms, snowing = env.snowCover > 0.3 ? env.rain : 0; U.uLife.value = env.snowCover > 0.5 ? 420 : 150; if (snowing > 0.05) for (let i = 0; i < this.n; i++) this.b.array[i * 4] -= dt * snowing * 5; if (snowing > 0.05) this.b.needsUpdate = true;
     if (Math.abs(cam.x - this.at.x) > 5 || Math.abs(cam.z - this.at.y) > 5) { this.at.set(Math.round(cam.x), Math.round(cam.z)); this.dirty = true; }

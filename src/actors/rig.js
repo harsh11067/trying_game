@@ -3,7 +3,7 @@
 // Two sources pose the skeleton every frame and are blended per bone:
 //  · procedural — the invisible Wanderer keeps solving its planted-foot walk, fishing, sitting,
 //    and HumanRetarget copies that pose onto the rig;
-//  · motion clips — run, swim, jump, kneel, lie, sleep, pet, stretch, falls and the "moves",
+//  · motion clips — walk, run, swim, jump, kneel, lie, sleep, pet, stretch, falls and the "moves",
 //    played by an AnimationMixer.
 // play() fades a clip in over the procedural pose, stop() fades back. Clips with travel (falls,
 // struts, the sword combo) hand their hip travel to the player as root motion, so the body never
@@ -13,12 +13,14 @@ import * as THREE from 'three';
 import { HumanRetarget } from './retarget.js';
 
 const Q = THREE.Quaternion, V = THREE.Vector3;
-const RUN_LEFT_STRIKE = 0.3;
+const RUN_LEFT_STRIKE = 0.3, WALK_LEFT_STRIKE = 0.155;      // how far through each clip the left heel comes down
+const WALK_OPEN = 0.028, UP = new V(0, 1, 0);               // metres each foot is set out from the captured walk's own track
 const sstep = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 
 // how each clip is used — names are set by work/build_motions.mjs
 export const CLIP_META = {
-  run: { loop: true, inPlace: true },
+  run: { loop: true, inPlace: true }, walk: { loop: true, inPlace: true },
+  turnBack: { rootTurn: true },      // about-turn on the move: 180° to his right, travel and turn taken out and given to the player
   swim: { loop: true, inPlace: true, window: [0.2, 2.4], xfade: 0.4 },
   jump: { speed: 1.3 },
   stretch: { speed: 1.1 },
@@ -79,7 +81,10 @@ export class CharacterRig {
         const ms = [].concat(o.material).map((m) => mats[m.name] || m);
         for (const m of ms) {
           // hair and beard cards: alpha-tested, two-sided; leather and cloth are not metal
-          if (/moustache|beard|hair/i.test(m.name)) { m.alphaTest = 0.35; m.transparent = false; m.side = THREE.DoubleSide; m.alphaToCoverage = true; }
+          // (it came as a blended material, which writes no depth: once opaque, his own skin was painted over his beard and only
+          // scraps of it showed behind the jaw. Hair is not metal either: it shone like tin)
+          if (/moustache|beard|hair/i.test(m.name)) { m.alphaTest = 0.35; m.transparent = false; m.depthWrite = true; m.side = THREE.DoubleSide; m.alphaToCoverage = true; m.metalness = 0; m.metalnessMap = null; m.roughness = 0.62; m.specularIntensity = 0.45; }
+          if (/yeux/i.test(m.name)) { m.roughness = 0.12; m.color.setRGB(0.66, 0.62, 0.6); }      // (an eye is wet, and lies in the shade of its lid)
           if (m.metalnessMap || m.metalness > 0.5) m.metalness = Math.min(m.metalness, 0.25);
           m.envMapIntensity = 1; o.geometry.computeBoundingBox(); const bs = o.geometry.boundingBox.getSize(new THREE.Vector3()); heroMaterial(m, 1.83 / Math.max(bs.x, bs.y, bs.z));
         }
@@ -134,7 +139,7 @@ export class CharacterRig {
         for (let i = 0; i < hq.values.length; i += 4) { q.fromArray(hq.values, i).premultiply(r); q.toArray(hq.values, i); }
       }
       // root yaw (the strut that turns 90°): take the hips' turn out of the clip, give it to the player
-      if (meta.rootYaw && hq) {
+      if ((meta.rootYaw || meta.rootTurn) && hq) {
         const times = hq.times, yaw = new Float32Array(times.length), q = new Q(), f = new V(), r = new Q();
         let y0 = null, prev = 0, unwrap = 0;
         for (let i = 0; i < times.length; i++) {
@@ -149,7 +154,7 @@ export class CharacterRig {
       if (hp) {
         const v = hp.values, n = hp.times.length;
         // hip travel kept as a curve (in the clip's frame) for root motion, then removed from the pose
-        if (meta.root) {
+        if (meta.root || meta.rootTurn) {
           const xs = new Float32Array(n), zs = new Float32Array(n);
           for (let i = 0; i < n; i++) { xs[i] = v[i * 3] - v[0]; zs[i] = v[i * 3 + 2] - v[2]; v[i * 3] = v[0]; v[i * 3 + 2] = v[2]; }
           c.root = { times: Float32Array.from(hp.times), xs, zs };
@@ -161,6 +166,7 @@ export class CharacterRig {
           const dx = (at(t1, 0) - at(t0, 0)) / (t1 - t0), dz = (at(t1, 2) - at(t0, 2)) / (t1 - t0);
           for (let i = 0; i < n; i++) { const t = hp.times[i]; v[i * 3] -= dx * (t - t0); v[i * 3 + 2] -= dz * (t - t0); }
           if (c0.name === 'run') this.runSpeed = Math.hypot(dx, dz);   // clip units per second
+          if (c0.name === 'walk') this.walkStep = Math.hypot(dx, dz) * (t1 - t0) / 2;      // clip units per step
         }
       }
       let clip = c;
@@ -201,7 +207,7 @@ export class CharacterRig {
     if (o.from) a.time = o.from;
     a.play();
     const fade = o.fade ?? 0.3;
-    if (prev && prev !== a && this.wgt > 0.01) prev.crossFadeTo(a, fade, false);
+    if (prev && prev !== a && this.wgt > 0.01) { prev.crossFadeTo(a, fade, false); for (const x of this.mixer._actions) if (x !== a && x !== prev && x.isRunning()) x.fadeOut(fade); }
     else { for (const x of this.mixer._actions) if (x !== a) x.stop(); a.setEffectiveWeight(1); }
     this.action = a; this.name = name; this.meta = meta; this.onEnd = o.onEnd || null;
     this.target = 1; this.rate = 1 / Math.max(0.05, fade);
@@ -241,7 +247,7 @@ export class CharacterRig {
     this.wgt = Math.abs(d) <= step ? this.target : this.wgt + Math.sign(d) * step;
     if (this.wgt <= 0 && this.action && this.target === 0) { this.mixer.stopAllAction(); this.action = null; this.name = null; this.meta = {}; }
     // unmapped bones (shoulders, fingers, toes, mid-spine) rest under the procedural pose
-    if (this.unmapped && (haveClip || this._dirty)) { for (const b of this.unmapped) b.quaternion.copy(rt.restLocal.get(b)); this._dirty = haveClip; }
+    if (this.unmapped && (haveClip || this._dirty || this.reach)) { for (const b of this.unmapped) b.quaternion.copy(rt.restLocal.get(b)); this._dirty = haveClip || !!this.reach; }
     rt.update();
     if (haveClip && this.wgt > 0) {
       const k = sstep(this.wgt);
@@ -258,8 +264,10 @@ export class CharacterRig {
       this.hips.position.lerp(this.clipHips, k);
       if (tilt) this.hips.quaternion.premultiply(this._tq.identity().slerp(tilt.q, k));
       this.model.updateMatrixWorld(true);
-      if (this.name === 'run') this._openLegs(0.085 * k);
+      if (this.runK > 0.001 && this.action?._auto) this._openLegs(0.085 * k * this.runK);
     }
+    this._bearing(dt, haveClip ? sstep(this.wgt) : 0);
+    this._feet(dt, haveClip ? sstep(this.wgt) : 0);
     if (this.reach) this._reach(dt);
     this._holders();
   }
@@ -276,9 +284,15 @@ export class CharacterRig {
       n.copy(r.pole).addScaledVector(dir, -r.pole.dot(dir)).normalize(); e.copy(dir).multiplyScalar(a).addScaledVector(n, h);
       swing(up, E.sub(S), e.clone(), r.w); fore.getWorldPosition(E); hand.getWorldPosition(H); swing(fore, H.sub(E), T.copy(S).addScaledVector(dir, d).sub(E), r.w);
       if (r.hand) { hand.getWorldQuaternion(bw); hand.parent.getWorldQuaternion(pw); q.copy(bw).slerp(r.hand, r.w); hand.quaternion.copy(pw.invert().multiply(q)); hand.updateWorldMatrix(false, true); }
-      if (r.curl) hand.traverse((o) => { if (o.isBone && o !== hand) o.quaternion.multiply(q.setFromAxisAngle(this._rx ||= new V(1, 0, 0), r.curl * r.w)); });
+      // the fingers close from their open rest (never from last frame's), knuckle most, tip least
+      if (r.curl) { let i = 0; hand.traverse((o) => { if (o.isBone && o !== hand) o.quaternion.copy(this.rt.restLocal.get(o)).multiply(q.setFromAxisAngle(this._rx ||= new V(1, 0, 0), (Array.isArray(r.curl) ? r.curl[i++] ?? 0 : r.curl) * r.w)); }); }
     }
   }
+
+  // the hand's own turn when the arm hangs and the palm faces his side (as it rests), turned to face `yaw`
+  handHang(s, yaw, out, pitch = 0, roll = 0) { const p = this.rt.byBone.get(this.rt.bones['hand' + s]); return out.setFromEuler((this._he ||= new THREE.Euler()).set(pitch, yaw, roll, 'YXZ')).multiply(p.restT); }
+  // where a bar lies in a closed hand: out along the palm to the crook of the fingers
+  gripAt(s, out) { const h = this.rt.bones['hand' + s], p = this.rt.byBone.get(h), q = this._gq ||= new Q(), i = this._gi ||= new Q(); h.getWorldPosition(out); this.rt._wq(h, q); q.multiply(i.copy(p.restT).invert()); return out.add((this._gv ||= new V()).set(s === 'R' ? 0.026 : -0.026, -0.098, 0.004).applyQuaternion(q)); }
 
   // the Mixamo run puts one foot straight in front of the other: turn each thigh out a little about his own forward
   // axis (and the foot back level), so the legs swing free of each other
@@ -307,25 +321,92 @@ export class CharacterRig {
     return { q: this._tq2.setFromEuler(this._te), lift: (h0 - p.y + 0.035) / s };
   }
 
-  // run and swim play by themselves from the player's state, unless a chosen clip owns the body.
-  // The run is driven by the procedural gait phase, so its feet land with the footstep sounds
-  // (and with the procedural legs while the two are blended).
-  _auto() {
+  // walk, run and swim play by themselves from the player's state, unless a chosen clip owns the body
+  _auto(dt) {
     const w = this.w, p = this.player;
-    if (this.action && !this.action._auto && this.target > 0) return;
-    let want = null, ts = 1, wt = 1;
-    if (p?.swimming && this.clips.swim) { want = 'swim'; ts = 0.8 + Math.min(1, w.speed / 1.4) * 0.4; }
-    else if (!p?.locked && !(w.airW > 0.25 || w.air) && w.mode === 'move' && w.speed > 2.4 && this.clips.run) { want = 'run'; ts = 0; wt = sstep((w.speed - 2.4) / 1.4); }
-    if (want) {
-      if (this.name !== want && this.name !== want + '#2') this.play(want, { auto: true, loop: true, fade: want === 'run' ? 0.2 : 0.6, speed: ts });
-      this.action.timeScale = ts;
-      if (want === 'run') {
-        // the clip's left heel strikes 0.3 of the way through; the Wanderer's left strikes at phase 0
-        const u = (((w.phase / (Math.PI * 2)) + RUN_LEFT_STRIKE) % 1 + 1) % 1;
-        this.action.time = u * this.action.getClip().duration;
+    if (this.action && !this.action._auto && this.target > 0) { this._onFoot = false; return; }
+    if (p?.swimming && this.clips.swim) {
+      if (this.name !== 'swim' && this.name !== 'swim#2') this.play('swim', { auto: true, loop: true, fade: 0.6 });
+      this.action.timeScale = 0.8 + Math.min(1, w.speed / 1.4) * 0.4; this.target = 1; this.rate = 1.6; this.runK = this.walkK = 0; this._onFoot = false; return;
+    }
+    // On foot: the captured walk and the captured run, both read at the Wanderer's own step phase (his left heel comes down
+    // at phase 0), mixed by speed. So the feet land with the footstep sounds and the two never fall out of step.
+    if (this.clips.walk && w.mode === 'move' && w.speed > 0.16 && !(w.airW > 0.25 || w.air)) {
+      const r = p?.locked ? 0 : sstep((w.speed - 2.4) / 1.4), A = this._loco ||= { walk: this.mixer.clipAction(this.clips.walk), run: this.mixer.clipAction(this.clips.run) };
+      if (!this.action?._auto || !this._onFoot) {
+        const others = this.wgt > 0.01 ? this.mixer._actions.filter((x) => x.isRunning() && x !== A.walk && x !== A.run) : []; if (!others.length) this.mixer.stopAllAction();
+        this._from = others.map((x) => [x, x.getEffectiveWeight()]); this._in = others.length ? 0 : 1; this._onFoot = true; this.meta = {}; this.onEnd = null; this._root = this._anchor = null;
+        for (const x of [A.walk, A.run]) { x.reset(); x.setLoop(THREE.LoopRepeat, Infinity); x.timeScale = 0; x._auto = true; x.play(); }
       }
-      this.target = wt; this.rate = want === 'run' ? 5 : 1.6;
-    } else if (this.action?._auto) this.stop(w.air ? 0.12 : 0.3);
+      this._in = Math.min(1, this._in + dt / 0.28); const g = sstep(this._in);
+      for (const [x, k] of this._from) if (g < 1) x.setEffectiveWeight(k * (1 - g)); else x.stop(); if (g >= 1) this._from.length = 0;
+      const u = w.phase / (Math.PI * 2), at = (x, o) => { x.time = ((u + o) % 1 + 1) % 1 * x.getClip().duration; };
+      at(A.walk, WALK_LEFT_STRIKE); at(A.run, RUN_LEFT_STRIKE); A.walk.setEffectiveWeight(g * (1 - r)); A.run.setEffectiveWeight(g * r);
+      this.runK = r; this.walkK = 1 - r; this.action = r > 0.5 ? A.run : A.walk; this.name = r > 0.5 ? 'run' : 'walk'; this.target = 1; this.rate = 5.5; return;
+    }
+    if (this.action?._auto) { this.stop(w.air ? 0.12 : 0.34); }
+  }
+
+  // walking one way and wanting to go the other: the captured about-turn, turned by exactly the angle asked for (always round
+  // by his right, as it was performed). True while it runs; the player gives him back at the end of it, already in step.
+  aboutTurn(by) {
+    if (!this.ok || !this.clips?.turnBack || this.lockedByMotion || !this._onFoot || this.name !== 'walk') return false;
+    const d = by > 0 ? by - Math.PI * 2 : by; return this.play('turnBack', { fade: 0.16, speed: 1.22, turnK: d / -Math.PI, hold: true });
+  }
+  get turning() { return this.name === 'turnBack' && this.target > 0; }
+  endTurn() { if (this.name === 'turnBack') { this.target = 0; this.rate = 5; } }
+
+  // how he carries himself, over whatever is playing: into a hill, into a start or a stop, into a bend; and his head goes a
+  // little ahead of him, to where the player is looking
+  _bearing(dt, k) {
+    const w = this.w, p = this.player, B = this._be ||= { p: 0, r: 0, h: 0 }, b = this.rt.bones; if (!p) return;
+    const own = (!this.action || this.action._auto) && !p.swimming && !p.locked, foot = own && this._onFoot ? k : 0, sp = Math.min(1, w.speed / 1.4);
+    let hill = 0; if (foot > 0.01 && this.terrain && !p.surface && !w.air) { const T = this.terrain, sx = Math.sin(p.yaw), sz = Math.cos(p.yaw); hill = Math.max(-0.5, Math.min(0.6, (T.height(p.pos.x + sx * 0.8, p.pos.z + sz * 0.8) - T.height(p.pos.x - sx * 0.6, p.pos.z - sz * 0.6)) / 1.4)); }
+    const run = this.runK || 0, want = foot * sp * (0.055 * (1 - run) + hill * (hill > 0 ? 0.34 : 0.2) + Math.max(-0.06, Math.min(0.08, w.accel * 0.022)));
+    B.p += (want - B.p) * Math.min(1, dt * 5); B.r += (foot * Math.max(-0.09, Math.min(0.09, -w.turn * 0.028 * sp * (1 + run))) - B.r) * Math.min(1, dt * 5);
+    let look = 0; if (own && !w.air && p.camYaw != null && !this.noLook && (w.mode === 'move' || w.mode === 'idle')) { let d = p.camYaw + Math.PI - p.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); look = Math.abs(d) < 1.9 ? Math.max(-0.62, Math.min(0.62, d * 0.55)) : 0; }
+    B.h += (look - B.h) * Math.min(1, dt * 2.6);
+    const q = this._bq ||= new Q(), pw = this._bp ||= new Q(), bw = this._bb ||= new Q(), ax = this._bx ||= new V();
+    const turn = (bone, x, y, z, a) => { if (!bone || Math.abs(a) < 0.002) return; ax.set(x, y, z).applyQuaternion(this.model.quaternion); this.rt._wq(bone.parent, pw); this.rt._wq(bone, bw); q.setFromAxisAngle(ax, a).multiply(bw); bone.quaternion.copy(pw.invert().multiply(q)); bone.updateWorldMatrix(false, true); };
+    turn(b.spine, 1, 0, 0, B.p * 0.6); turn(b.chest, 1, 0, 0, B.p * 0.4); turn(b.spine, 0, 0, 1, B.r); turn(b.neck, 1, 0, 0, -B.p * 0.7); turn(b.neck, 0, 1, 0, B.h * 0.45); turn(b.head, 0, 1, 0, B.h * 0.55);
+  }
+
+  // The feet, last of all. While he walks, the captured stride is stretched to the ground he really covers (so a planted foot
+  // stays planted at any pace) and each foot kept a little out on its own track; and walking, running or standing, each foot
+  // finds the ground under it, on a slope, a step or a stone, with the pelvis sinking to let the lower one reach.
+  _feet(dt, k) {
+    const w = this.w, p = this.player, b = this.rt.bones, F = this._ft ||= { L: { g: 0, s: 1 }, R: { g: 0, s: -1 }, drop: 0, on: 0 };
+    const own = !this.action || this.action._auto, on = own && p && !p.swimming && !w.air && (w.mode === 'move' || w.mode === 'idle') && !this.noFeet ? 1 : 0;
+    F.on += (on - F.on) * Math.min(1, dt * (on ? 7 : 22)); if (F.on < 0.01) { F.L.g = F.R.g = F.drop = 0; return; }
+    const m = this.model, yaw = m.quaternion, inv = this._fi ||= new Q(), wk = on && this.action ? k * (this.walkK || 0) : 0, sc = m.scale.x;
+    inv.copy(yaw).invert(); const st = wk > 0.001 ? w.stepLen(w.speed, 0) / (this.walkStep * sc) : 1, warp = 1 + (Math.min(1.45, st) - 1) * wk;
+    let low = 0;
+    for (const s of ['L', 'R']) {
+      const f = F[s], an = b['ankle' + s], a = f.a ||= new V(), l = f.l ||= new V(); a.setFromMatrixPosition(an.matrixWorld); l.copy(a).sub(m.position).applyQuaternion(inv);
+      l.z *= warp; l.x += f.s * WALK_OPEN * wk; a.copy(l).applyQuaternion(yaw).add(m.position);
+      const G = this._groundUnder(a.x, a.z, m.position.y), want = Math.max(-0.42, Math.min(0.46, G - m.position.y)); f.up = l.y; f.g += (want - f.g) * Math.min(1, dt * 16); low = Math.min(low, f.g);
+    }
+    F.drop += (low - F.drop) * Math.min(1, dt * 11);
+    const flat = Math.abs(F.L.g) + Math.abs(F.R.g) < 0.004; if (flat && wk < 0.001) return;
+    if (F.drop < -0.002) { const h = b.hips, v = this._fh ||= new V(); v.setFromMatrixPosition(h.matrixWorld); v.y += F.drop * F.on; h.position.copy(v.applyMatrix4((this._fm ||= new THREE.Matrix4()).copy(h.parent.matrixWorld).invert())); h.updateWorldMatrix(false, true); }
+    for (const s of ['L', 'R']) { const f = F[s]; f.a.y += f.g * F.on; this._legTo(s, f.a, f.up, flat ? 0 : F.on); }
+  }
+  _groundUnder(x, z, y) { const p = this.player, h = this.terrain ? this.terrain.height(x, z) : y, s = p.colliders?.surfaceHeight?.(x, z, y, 0.42); this._onSurf = !!s && s.y > h; const g = this._onSurf ? s.y : h; return p.onIce && g < y ? y : g; }
+  // hip, knee and ankle bent so the ankle is at `to`; the knee keeps the way it was pointing, the foot keeps its own angle to
+  // the ground it stands on
+  _legTo(s, to, up, slope) {
+    const b = this.rt.bones, hip = b['hip' + s], knee = b['knee' + s], an = b['ankle' + s], H = this._l1 ||= new V(), K = this._l2 ||= new V(), A = this._l3 ||= new V(), D = this._l4 ||= new V(), n = this._l5 ||= new V(), e = this._l6 ||= new V(), q = this._lq ||= new Q(), pw = this._lp ||= new Q(), bw = this._lb ||= new Q(), foot = this._lf ||= new Q();
+    H.setFromMatrixPosition(hip.matrixWorld); K.setFromMatrixPosition(knee.matrixWorld); A.setFromMatrixPosition(an.matrixWorld); this.rt._wq(an, foot);
+    const l1 = H.distanceTo(K), l2 = K.distanceTo(A); D.copy(to).sub(H); const full = D.length(), d = Math.min(full, (l1 + l2) * 0.9985); D.normalize();
+    n.copy(K).sub(H); e.set(0, 0, 0.05).applyQuaternion(this.model.quaternion); n.add(e); n.addScaledVector(D, -n.dot(D)).normalize();
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const swing = (bone, from, dir) => { q.setFromUnitVectors(from.normalize(), dir.normalize()); this.rt._wq(bone.parent, pw); this.rt._wq(bone, bw); bone.quaternion.copy(pw.invert().multiply(q.multiply(bw))); bone.updateWorldMatrix(false, true); };
+    e.copy(D).multiplyScalar(a).addScaledVector(n, h); swing(hip, K.sub(H), e.clone()); K.setFromMatrixPosition(knee.matrixWorld); A.setFromMatrixPosition(an.matrixWorld); swing(knee, A.sub(K), e.copy(H).addScaledVector(D, d).sub(K));
+    if (slope > 0.01 && this.terrain) {
+      this._groundUnder(to.x, to.z, this.model.position.y);
+      if (!this._onSurf && !this.player.onIce) { const T = this.terrain, r = 0.14, touch = slope * sstep((0.24 - up) / 0.12); n.set(T.height(to.x - r, to.z) - T.height(to.x + r, to.z), 2 * r, T.height(to.x, to.z - r) - T.height(to.x, to.z + r)).normalize(); if (n.y < 0.8) n.lerp(UP, (0.8 - n.y) * 2).normalize(); q.setFromUnitVectors(UP, n); foot.premultiply((this._lid ||= new Q()).identity().slerp(q, touch)); }
+    }
+    this.rt._wq(an.parent, pw); an.quaternion.copy(pw.invert().multiply(foot)); an.updateWorldMatrix(false, true);
   }
 
   // loop a window of a clip by crossfading into a second copy of it near the end (the swim has
@@ -352,7 +433,7 @@ export class CharacterRig {
     this._root.x = x; this._root.z = z;
     const c = Math.cos(this._yaw0), sn = Math.sin(this._yaw0);
     if (p.moveBy) p.moveBy(dx * c + dz * sn, -dx * sn + dz * c); else { p.pos.x += dx * c + dz * sn; p.pos.z += -dx * sn + dz * c; }
-    if (clip.rootYaw) p.yaw = this._yaw0 + sampleCurve(clip.rootYaw.times, clip.rootYaw.yaw, t);
+    if (clip.rootYaw) p.yaw = this._yaw0 + sampleCurve(clip.rootYaw.times, clip.rootYaw.yaw, t) * (this.meta.turnK ?? 1);
     // the procedural body (and so the model) stands where the player now is, this frame
     this.w.root.position.copy(p.pos); this.w.root.rotation.y = p.yaw;
   }

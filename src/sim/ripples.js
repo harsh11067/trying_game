@@ -77,6 +77,8 @@ export class Ripples {
     for (const t of [this.a, this.b]) { r.setRenderTarget(t); r.clear(true, false, false); }
     r.setRenderTarget(prev); r.setClearColor(col, al);
   }
+  // build the solver's program behind the loading screen, not at the first thing that touches the water
+  warm() { const r = this.renderer, p = r.getRenderTarget(); this.mat.uniforms.tPrev.value = this.a.texture; r.setRenderTarget(this.b); this.quad.render(r); r.setRenderTarget(p); this._clear(); }
   get texture() { return this.a.texture; }
   // something falls in or pushes the surface at a point: strength in metres of dent
   drop(x, z, strength, radius = 0.3, foam = 0) { if (this.queue.length < 64) this.queue.push([x, z, radius, 0, strength, foam, 0, 1]); }

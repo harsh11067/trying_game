@@ -27,7 +27,7 @@ export const RIGS = {
   cow: {
     root: 'Cow_ROOTSHJnt',
     walkV: 0.85, walkT: 1.1, trotV: 2.6, trotT: 0.74,
-    lift: [0.15, 0.12], crouch: 0.035, bob: 0.012, roll: 0.022, nod: 0.07,
+    lift: [0.13, 0.1], crouch: 0.012, bob: 0.009, roll: 0.02, nod: 0.06, post: 0.984,
     legs: [
       { id: 'LF', front: true, a: 'Cow_l_FrontLeg_HipSHJnt', b: 'Cow_l_FrontLeg_Knee1SHJnt', c: 'Cow_l_FrontLeg_Knee2SHJnt', toe: 'Cow_l_FrontLeg_BallSHJnt', pre: 'Cow_l_Clavicle_01_01SHJnt', preK: 0.8, flex: 1.25 },
       { id: 'RF', front: true, a: 'Cow_r_FrontLeg_HipSHJnt', b: 'Cow_r_FrontLeg_Knee1SHJnt', c: 'Cow_r_FrontLeg_Knee2SHJnt', toe: 'Cow_r_FrontLeg_BallSHJnt', pre: 'Cow_r_Clavicle_01_01SHJnt', preK: 0.8, flex: 1.25 },
@@ -323,7 +323,8 @@ export class QuadGait {
       const pA = L.A.getWorldPosition(_a);
       _d.subVectors(foot, pA);
       const dz = _d.dot(this.fw), h = -_d.dot(this.up);
-      rotateAbout(L.P, this.lat, -L.preK * Math.atan2(dz, Math.max(0.1, h)));
+      if (this.rig.post && L.front) this.post(L, foot, s);
+      else rotateAbout(L.P, this.lat, -L.preK * Math.atan2(dz, Math.max(0.1, h)));
     }
     // IK target for the chain end
     const tgt = _p.copy(foot);
@@ -361,6 +362,16 @@ export class QuadGait {
         rotateAbout(hb, this.lat, curl);
       }
     }
+  }
+
+  // A cow's foreleg is a post: while it carries her it stays all but straight, and it is the shoulder blade that slides and
+  // turns to let the body pass over it. Turn the blade so the shoulder joint sits a leg's length from the fetlock.
+  post(L, foot, s) {
+    const P = L.P.getWorldPosition(new V()), A = L.A.getWorldPosition(new V()), C = _c.copy(L.off).applyQuaternion(_hq).add(foot), r = P.distanceTo(A), R = L.reach * (this.rig.post - 0.05 * Math.sin(Math.PI * s));
+    const pa = new V().subVectors(A, P), pc = new V().subVectors(C, P), D = pc.length() || 1e-6, now = Math.atan2(pa.dot(this.fw), -pa.dot(this.up)), line = Math.atan2(pc.dot(this.fw), -pc.dot(this.up));
+    // the triangle blade–shoulder–fetlock in her own side plane; the shoulder lies ahead of the line
+    const c = clamp((r * r + D * D - R * R) / (2 * r * D), -1, 1), want = line + Math.acos(c), d = clamp(want - now, -0.55, 0.5);
+    L.blade = L.blade === undefined ? d : lerp(L.blade, d, s > 0 ? 0.35 : 0.6); rotateAbout(L.P, this.lat, -L.blade);
   }
 
   end(L, out) {

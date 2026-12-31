@@ -194,7 +194,7 @@ export class Film {
     if (this.dof.amount > 0.02 && !this.off.dof) { const F = this.focus.material.uniforms; F.uN.value = cam.near; F.uF.value = cam.far; F.uFocus.value = Math.max(0.3, this.dof.focus); F.uMaxR.value = 1 + this.dof.r * this.dof.amount * (this.H / 1080); s.tColor.value = cur.texture; this.pass(this.focus, oth); swap(); }
     // motion blur, unless the camera has just cut to somewhere else
     this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const jump = this.lastPos.distanceTo(cam.position) > 6 || Math.abs(this.lastQ.dot(cam.quaternion)) < 0.93, still = this.lastPos.distanceToSquared(cam.position) < 1e-8 && Math.abs(this.lastQ.dot(cam.quaternion)) > 0.9999999;
-    if (!this.off.motion && this.hasPrev && !jump && !still) { const U = this.motion.material.uniforms; U.uIVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); U.uPrev.value.copy(this.prevVP); U.uShut.value = 0.5 * Math.min(1.6, (1 / 60) / Math.max(dt, 0.004)); s.tColor.value = cur.texture; this.pass(this.motion, oth); swap(); }
+    if (!this.off.motion && this.hasPrev && !jump && !still) { const U = this.motion.material.uniforms; U.uIVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); U.uPrev.value.copy(this.prevVP); U.uShut.value = 0.5 * (this.blurK ?? 1) * Math.min(1.6, (1 / 60) / Math.max(dt, 0.004)); s.tColor.value = cur.texture; this.pass(this.motion, oth); swap(); }
     this.prevVP.copy(this.vp); this.hasPrev = true; this.lastPos.copy(cam.position); this.lastQ.copy(cam.quaternion);
     this.bloom.render(r, null, cur, dt, false);
     s.tColor.value = cur.texture; this.print.material.uniforms.uExp.value = this.exposure; this.pass(this.print, null); r.autoClear = ac;

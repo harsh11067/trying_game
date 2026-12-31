@@ -117,6 +117,11 @@ export class CameraRig {
     if (this.roomW > 0.001 && this.lastRoom) {
       const rp = this.roomPos || (this.roomPos = new THREE.Vector3()), rl = this.roomLook || (this.roomLook = new THREE.Vector3());
       this.lastRoom.roomView(this.target, rp, rl, followPos);
+      // a room may change its mind about where the camera stands (another room, the stair): carry the difference over and let it
+      // die away, so the picture swings across instead of cutting. (Carried far away himself, he takes the camera along at once.)
+      const c = this.carry ||= { last: new THREE.Vector3(), t: new THREE.Vector3(), off: new THREE.Vector3(), k: 1, room: null };
+      if (c.room === this.lastRoom && c.t.distanceTo(this.target) < 2.5) { if (c.last.distanceTo(rp) > 0.45 + 14 * dt) { c.off.multiplyScalar(ease(c.k)).add(c.last).sub(rp); c.k = 0; c.T = clamp(c.off.length() * 0.22, 0.45, 1.1); } } else c.k = 1;
+      c.room = this.lastRoom; c.last.copy(rp); c.t.copy(this.target); if (c.k < 1) { c.k = Math.min(1, c.k + dt / c.T); rp.addScaledVector(c.off, ease(c.k)); }
       const w = smooth(this.roomW);
       followPos.lerp(rp, w); followLook.lerp(rl, w);
       // walk relative to what the room camera actually shows, and carry on from there when he steps out
@@ -144,6 +149,7 @@ export class CameraRig {
   }
 }
 const smooth = (t) => t * t * (3 - 2 * t);
+const ease = (k) => 1 - k * k * k * (k * (k * 6 - 15) + 10);      // 1 → 0, still at both ends
 
 const sh0 = (p) => p._sh?.y > WATER_LEVEL;      // boards underfoot, the dock's, not the ice
 export class Player {
@@ -174,7 +180,7 @@ export class Player {
   get facing() { return this.yaw; }
 
   update(dt, input, camYaw, time, ctx) {
-    const w = this.w;
+    const w = this.w, rig = this.rig; this.camYaw = camYaw;
     if (this.locked) { this.air = this.windup = null; this.vy = 0; }
     if (!this.locked) {
       let ix = 0, iz = 0;
@@ -191,14 +197,23 @@ export class Player {
         const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
         const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
         const dx = fx * -iz + rx * ix, dz = fz * -iz + rz * ix;
-        const speed = this.swimming ? (running ? 1.7 : 1.15) : (running ? 5.4 : 1.85) * (this.inWater ? 0.55 : 1);
+        const speed = this.swimming ? (running ? 1.7 : 1.15) : (running ? 5.4 : 1.75) * (this.inWater ? 0.55 : 1);
         tx = dx * speed; tz = dz * speed;
-        this.yaw = dampAngle(this.yaw, Math.atan2(dx, dz), 10, dt);
+        const to = Math.atan2(dx, dz), by = Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)), v = this.vel.length();
+        // turning right round at a walk is a step and a pivot of its own, not a spin on the spot
+        if (!running && Math.abs(by) > 2.3 && v > 1.0 && v < 2.3 && !this.air && !this.windup && !this.swimming && !this.inWater && !this.onIce && !this.indoors && rig?.aboutTurn(by)) this.turnTo = to;
+        // walking, he comes round over a stride; running, quicker
+        else if (!rig?.turning) this.yaw = dampAngle(this.yaw, to, running || v < 0.6 ? 10 : 7.5, dt);
       } else if (this.auto) {
         // an activity walking him somewhere (the hike): a world direction and a pace; any key takes over
         const a = this.auto;
         tx = a.dx * a.speed; tz = a.dz * a.speed;
         this.yaw = dampAngle(this.yaw, Math.atan2(a.dx, a.dz), 6, dt);
+      }
+      if (rig?.turning) {
+        const off = len > 0 ? Math.abs(Math.atan2(Math.sin(Math.atan2(tx, tz) - this.turnTo), Math.cos(Math.atan2(tx, tz) - this.turnTo))) : 0, T = rig.action.getClip().duration;
+        if (rig.time > T * 0.93 || off > 0.9 || (running && rig.time > T * 0.55)) { rig.endTurn(); w.phase = (Math.floor(w.phase / (Math.PI * 2)) + 0.81) * Math.PI * 2; this.lastPhaseStep = Math.floor(w.phase / Math.PI); this.vel.set(Math.sin(this.yaw), Math.cos(this.yaw)).multiplyScalar(len > 0 ? 1.3 : 0.6); }
+        else { tx = tz = 0; this.vel.set(0, 0); }
       }
       const k = this.onIce && !sh0(this) ? (len > 0 || this.auto ? 1.7 : 0.9) : len > 0 || this.auto ? 7 : 9;      // ice: slow to get going, slower to stop
       this.vel.x = damp(this.vel.x, tx, k, dt);
@@ -209,15 +224,16 @@ export class Player {
         this.vel.set(A.vx, A.vz);
       }
       if (this.windup && (this.windup.t -= dt) <= 0) { const o = this.windup; this.windup = null; this._leap(o); }
-      this._move(this.vel.x * dt, this.vel.y * dt);
+      const wx = this.pos.x, wz = this.pos.z; this._move(this.vel.x * dt, this.vel.y * dt);
+      // how fast he is really getting on: held up by a wall or a cow he comes to a stand, he does not run on the spot
+      if (dt > 0) this.real = damp(this.real ?? 0, Math.hypot(this.pos.x - wx, this.pos.z - wz) / dt, 9, dt);
       this._vertical(dt);
       // sinking on to something he cannot stand on (a rail, a post): the leap carries him off the far side of it
       if ((this.air || this.landedNow) && this.colliders.blockTop(this.pos.x, this.pos.z, 0.3, this.pos.y, 0.3) > -Infinity) this._clearOf();
       this.landedNow = false;
-      const sp = this.vel.length();
+      const sp = rig?.turning ? 1.3 : Math.min(this.vel.length(), this.air ? 99 : this.real * 1.12 + (this.vel.length() - this.real < 0.6 ? 0.4 : 0));
       w.speed = sp;
       w.setMode(sp > 0.12 ? 'move' : 'idle');
-      if (w.mode === 'idle' && sp < 0.12) w.setMode('idle');
       // footsteps on each foot plant
       const stepIdx = Math.floor(w.phase / Math.PI);
       if (this.air) this.lastPhaseStep = stepIdx;
@@ -241,7 +257,7 @@ export class Player {
     for (let i = 0; i < n; i++) {
       const x0 = this.pos.x, z0 = this.pos.z;
       np.set(x0 + dx / n, this.pos.y, z0 + dz / n);
-      this.colliders.resolve(np, 0.32, this.pos.y, step);
+      this.colliders.resolve(np, 0.32, this.pos.y, step); this.herd?.resolve(np, 0.28, this.pos.y);
       // still inside something after that (a corner tighter than he is): stay where he was, if that was clear
       const C = this.colliders, y = this.pos.y;
       if ((C.blockTop(np.x, np.z, 0.27, y, step) > -Infinity && C.blockTop(x0, z0, 0.27, y, step) === -Infinity)
@@ -312,7 +328,7 @@ export class Player {
       // walked off an edge
       this.air = { t: 0, T: 0.5, vx: this.vel.x, vz: this.vel.y, moving: this.vel.length() > 0.8, tuck: 0, lead: 1, fall: true }; this.vy = 0;
     } else {
-      this.vy = 0; this.pos.y = damp(this.pos.y, ground, this.swimW > 0.05 ? 4 : 22, dt);
+      this.vy = 0; const st = this.surface && Math.abs(ground - this.pos.y) > 0.01 && Math.abs(ground - this.pos.y) < 0.6; this.pos.y = damp(this.pos.y, ground, this.swimW > 0.05 ? 4 : st ? 8 + Math.min(8, this.vel.length() * 1.8) : 22, dt);      // (up a stair the body rises evenly; the feet find the treads)
       // wading pushes the water too
       if (this.inWater) { const sp = this.vel.length(); if (sp > 0.3) this.lake.addHull?.(this.pos.x, this.pos.z, this.vel.x / sp, this.vel.y / sp, sp * 0.55, 0.26, 0.4); }
     }

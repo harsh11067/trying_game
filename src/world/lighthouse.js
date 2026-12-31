@@ -268,20 +268,24 @@ export class Lighthouse {
     return [this.fireSpot, ...this.lampSpots, this.handLamp, ...this.daySpots].slice(0, n);
   }
   get orbit() { return !this.towerCam; }
-  get fovAdd() { return this.towerCam ? 20 : 7; }      // a wider lens in the narrow tower
+  get fovAdd() { return 7 + 13 * (this.towerW || 0); }      // a wider lens in the narrow tower
   // the orbit camera held inside the room, under the ceiling; in the tower, a camera that rides round the stair
   roomView(t, pos, look, follow) {
     const feet = { x: t.x, y: t.y - 1.55, z: t.z };
     this.towerCam = this.inShaft(feet) || this.inLantern(feet);
     if (this.towerCam) { this.towerView(t, feet, pos, look); return; }
-    pos.copy(follow || t);
-    let [lx, lz] = this.local(pos);
-    lx = clamp(lx, HOUSE.x0 + 0.35, HOUSE.x1 - 0.35); lz = clamp(lz, HOUSE.z0 + 0.35, HOUSE.z1 - 0.3);
-    const w = this.W(lx, 0, lz);
-    pos.set(w.x, clamp(pos.y, this.padY + HOUSE.floor + 1.1, this.padY + HOUSE.ceil - 0.3), w.z);
-    const d = Math.hypot(pos.x - t.x, pos.z - t.z);
-    if (d < 1.6) pos.y = Math.max(pos.y, t.y + 1.6 - d * 0.5);
+    this.houseView(t, pos, follow);
     look.copy(t);
+  }
+  // in the room it orbits, held inside the walls. The passage to the tower is narrow: there it draws in close behind him, and when
+  // he comes out of it into the room it may stand in the passage at his back
+  houseView(t, pos, follow) {
+    pos.copy(follow || t); const [tx, tz] = this.local(t), st = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+    let [lx, lz] = this.local(pos); const p = st(HOUSE.z1 - 0.8, HOUSE.z1 + 0.2, tz) * (Math.abs(tx) < 0.8 ? 1 : 0), d0 = Math.hypot(lx - tx, lz - tz) || 1, m = d0 + (Math.min(d0, 1.75) - d0) * p; lx = tx + (lx - tx) / d0 * m; lz = tz + (lz - tz) / d0 * m;
+    const inl = Math.max(p, st(0.95, 0.5, Math.abs(lx)) * st(1.0, 0.6, Math.abs(tx))), zm = HOUSE.z1 - 0.3; lz = clamp(lz, HOUSE.z0 + 0.35, zm + (1.05 - zm) * inl);
+    const nar = Math.max(p, st(zm - 0.1, zm + 0.25, lz)), xm = HOUSE.x1 - 0.35 + (0.34 - (HOUSE.x1 - 0.35)) * nar; lx = clamp(lx, -xm, xm);
+    const w = this.W(lx, 0, lz); pos.set(w.x, clamp(pos.y, this.padY + HOUSE.floor + 1.1, this.padY + (nar > 0.3 ? 2.35 : HOUSE.ceil - 0.3)), w.z);
+    const d = Math.hypot(pos.x - t.x, pos.z - t.z); if (d < 1.6) pos.y = Math.min(this.padY + (nar > 0.3 ? 2.5 : HOUSE.ceil - 0.25), Math.max(pos.y, t.y + 1.6 - d * 0.5));
   }
   // a step or two round the stair behind him on the way up, ahead of him (and above) on the way down: it swings
   // over close by the newel when he turns about. In the lantern it stands across the floor from him.
@@ -401,14 +405,42 @@ export class Lighthouse {
       o.castShadow = /^(Tower|House|HouseWalls|Roof|Lantern|Gallery|Site)$/.test(piece || '') && !o.material.transparent;
       o.receiveShadow = true;
     });
+    // the walls came out of Blender with corners shared round every opening, so light slid across them in strips: give the tower the
+    // roundness it was turned with, and the house its flat faces
+    const square = (o, round) => {
+      const g2 = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = g2.attributes.position, N = new Float32Array(P.count * 3), M = new THREE.Matrix4(); let up = o; const chain = []; while (up && up !== g) { up.updateMatrix(); chain.unshift(up.matrix); up = up.parent; } for (const m of chain) M.multiply(m);
+      const back = new THREE.Matrix3().getNormalMatrix(M).invert(), v = [0, 1, 2].map(() => new THREE.Vector3()), f = new THREE.Vector3(), e = new THREE.Vector3(), n = new THREE.Vector3();
+      for (let i = 0; i < P.count; i += 3) {
+        for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(P, i + k).applyMatrix4(M); f.subVectors(v[1], v[0]).cross(e.subVectors(v[2], v[0])).normalize();
+        for (let k = 0; k < 3; k++) {
+          n.copy(f);
+          if (round && Math.abs(f.y) < 0.35) { const dx = v[k].x - TW.x, dz = v[k].z - TW.z, r = Math.hypot(dx, dz), d = (f.x * dx + f.z * dz) / r; if (Math.abs(d) > 0.8 && (Math.abs(r - R_OUT(v[k].y)) < 0.05 || Math.abs(r - R_IN(v[k].y)) < 0.05)) n.set(dx / r * Math.sign(d), 0.033 * Math.sign(d), dz / r * Math.sign(d)); }
+          n.applyMatrix3(back).normalize(); N[(i + k) * 3] = n.x; N[(i + k) * 3 + 1] = n.y; N[(i + k) * 3 + 2] = n.z;
+        }
+      }
+      g2.setAttribute('normal', new THREE.BufferAttribute(N, 3)); if (g2.attributes.tangent) g2.deleteAttribute('tangent'); o.geometry = g2;
+    };
+    for (const o of pieces.get('Tower') || []) if (o.material.userData.key === 'White') square(o, true);
+    for (const o of pieces.get('HouseWalls') || []) square(o, false);
+    // the corner stones stood a hand's breadth out of the plaster like drawers left open: let them into the wall, two fingers proud
+    for (const o of (pieces.get('House') || []).filter((o) => o.material.userData.key === 'Granite')) {
+      const P = o.geometry.attributes.position, M = new THREE.Matrix4(), v = new THREE.Vector3(); for (let up = o; up && up !== g; up = up.parent) { up.updateMatrix(); M.premultiply(up.matrix); } const back = M.clone().invert(); let n = 0;
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i).applyMatrix4(M); const x = Math.abs(v.x) - 4.3, z = Math.abs(v.z + 3.7) - 2.9; if (v.y < 0.48 || x < -0.6 || z < -0.6 || (x < 0.06 && z < 0.06)) continue;
+        v.x = Math.sign(v.x) * (4.3 + Math.min(x, 0.04)); v.z = -3.7 + Math.sign(v.z + 3.7) * (2.9 + Math.min(z, 0.04)); v.applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); n++;
+      }
+      if (n) { P.needsUpdate = true; o.geometry.computeBoundingSphere(); o.geometry.computeBoundingBox(); }
+    }
     await attachAO(pieces, AO_LH, 'LH_', 0.7);
+    // the passage stood clear of the ground: a granite footing under each of its walls
+    { const stone = (pieces.get('House') || []).find((o) => o.material.userData.key === 'Granite'); if (stone) { const b = bases.get('Granite') || stone.material; for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 2.0), b); m.position.set(s * 0.83, 0.12, 0.05); m.castShadow = m.receiveShadow = true; m.name = 'LH_Footing'; g.add(m); } } }
     if (nodes.LH_Step) nodes.LH_Step.visible = false;
     this.root.add(g);
     this.model = g;
     this.lens = nodes.LH_Lens || null;
     this.lensQ0 = this.lens ? this.lens.quaternion.clone() : null;
     // the pennant streams in the wind: keep its rest shape
-    const flagMesh = []; nodes.LH_Flag?.traverse((o) => { if (o.isMesh) { o.geometry = o.geometry.clone(); o.material = o.material.clone(); o.material.side = THREE.DoubleSide; flagMesh.push(o); } });
+    this.flagNode = nodes.LH_Flag || null; const flagMesh = []; nodes.LH_Flag?.traverse((o) => { if (o.isMesh) { o.geometry = o.geometry.clone(); o.material = o.material.clone(); o.material.side = THREE.DoubleSide; flagMesh.push(o); } });
     this.flag = flagMesh.map((o) => ({ o, rest: o.geometry.attributes.position.array.slice() }));
     // granite treads down the stone stair at the top of the path (instanced copies of the Blender tread)
     if (nodes.LH_Step) this.layTreads(nodes.LH_Step);
@@ -561,7 +593,7 @@ export class Lighthouse {
     if (!this.model) return;
     const near = camPos ? camPos.distanceTo(this.root.position) : 0;
     for (const o of this.far) o.visible = near < 70;
-    this.insideW = damp(this.insideW, focus && this.isDark(focus) ? 1 : 0, 3, dt);
+    this.insideW = damp(this.insideW, focus && this.isDark(focus) ? 1 : 0, 3, dt); this.towerW = damp(this.towerW || 0, focus && this.isInside(focus) && !this.inHouse(focus) ? 1 : 0, 3.2, dt);
     // which way round the stair he's going (up: the tower angle falls), for the stair camera
     if (focus) {
       const tl = this.towerLocal(focus);

@@ -11,12 +11,12 @@ import { QuadGait, RIGS } from './quadgait.js';
 const V = THREE.Vector3;
 
 const SPECIES = {
-  cow: { file: 'cow', length: 2.35, walk: 0.85, run: 2.4, shy: 5, flee: 0, herd: true, rig: 'cow', graze: 0.75 },
-  horse: { file: 'horse', length: 2.45, walk: 1.2, run: 3.4, shy: 6, flee: 0, rig: 'horse', graze: 0.6, playful: 0.35 },
-  deer: { file: 'deer', length: 1.6, walk: 1.0, run: 7.5, shy: 26, flee: 1, clips: true },
-  stag: { file: 'stag', length: 1.9, walk: 1.0, run: 7.0, shy: 30, flee: 1, clips: true },
+  cow: { file: 'cow', length: 2.35, walk: 0.8, run: 2.4, turn: 0.55, body: [[0.62, 0.36], [0.05, 0.44], [-0.62, 0.42]], shy: 3.2, flee: 0, herd: true, rig: 'cow', graze: 0.75 },
+  horse: { file: 'horse', length: 2.45, walk: 1.2, run: 3.4, turn: 0.7, body: [[0.6, 0.36], [0, 0.4], [-0.6, 0.38]], shy: 6, flee: 0, rig: 'horse', graze: 0.6, playful: 0.35 },
+  deer: { file: 'deer', length: 1.6, turn: 1.1, body: [[0.25, 0.3], [-0.3, 0.3]], walk: 1.0, run: 7.5, shy: 26, flee: 1, clips: true },
+  stag: { file: 'stag', length: 1.9, turn: 1.0, body: [[0.3, 0.34], [-0.35, 0.34]], walk: 1.0, run: 7.0, shy: 30, flee: 1, clips: true },
   // brown bear (Blender-converted, 8 clips): forages, rises on its hind legs to watch you, then bolts
-  bear: { file: 'bear_anim', length: 2.0, walk: 1.05, run: 5.2, shy: 26, flee: 1, clips: true, rears: true },
+  bear: { file: 'bear_anim', length: 2.0, turn: 0.9, body: [[0.45, 0.45], [-0.4, 0.5]], walk: 1.05, run: 5.2, shy: 26, flee: 1, clips: true, rears: true },
 };
 
 // placement plan: [species, x, z, homeRadius]
@@ -74,7 +74,7 @@ export class Animals {
     const a = {
       sp, S, holder, model, home: new V(x, 0, z), homeR, pos: new V(x, 0, z), yaw: this.rnd() * 6.28,
       speed: 0, target: null, state: 'idle', t: this.rnd() * 5, wait: 4 + this.rnd() * 10, phase: this.rnd() * 6,
-      mixer: null, acts: {}, cur: null, lean: 0, height: size.y * scale,
+      mixer: null, acts: {}, cur: null, lean: 0, height: size.y * scale, scale: (scale * size.z) / S.length,
     };
     if (S.clips) {
       a.mixer = new THREE.AnimationMixer(model);
@@ -102,8 +102,9 @@ export class Animals {
     a.holder.rotation.y = a.yaw;
   }
 
-  ok(x, z) {
+  ok(x, z, r = 0) {
     const h = this.terrain.height(x, z);
+    if (r && this.colliders.blockTop(x, z, r, h, 0.25) > -Infinity) return false;      // a fence, a trunk, a rock, a wall
     if (h < WATER_LEVEL + 0.25) return false;
     if (Math.hypot(x - TREEHOUSE.x, z - TREEHOUSE.z) < 14) return false;
     if (Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z) < 13) return false;     // not into the keeper's house
@@ -117,9 +118,19 @@ export class Animals {
     for (let i = 0; i < 12; i++) {
       const ang = this.rnd() * 6.28, r = Math.sqrt(this.rnd()) * a.homeR;
       const x = a.home.x + Math.cos(ang) * r, z = a.home.z + Math.sin(ang) * r;
-      if (this.ok(x, z)) return new V(x, 0, z);
+      if (this.ok(x, z, 0.9) && Math.hypot(x - a.pos.x, z - a.pos.z) > 4) return new V(x, 0, z);
     }
     return a.home.clone();
+  }
+
+  // is another animal standing there?
+  crowded(a, x, z) { for (const b of this.list) if (b !== a && Math.abs(b.pos.x - x) < 3 && Math.abs(b.pos.z - z) < 3 && Math.hypot(b.pos.x - x, b.pos.z - z) < b.S.length * 0.5 + 0.35) return true; return false; }
+  // they are solid: keeps a walker of radius r out of every body (a few discs along each back) and lets the beast feel it
+  resolve(p, r, y) {
+    for (const a of this.list) {
+      const dx = p.x - a.pos.x, dz = p.z - a.pos.z; if (Math.abs(dx) > 3 || Math.abs(dz) > 3 || Math.abs(y - a.pos.y) > 1.6) continue; const s = Math.sin(a.yaw), c = Math.cos(a.yaw), k = a.scale || 1;
+      for (const [f, br] of a.S.body) { const bx = a.pos.x + s * f * k, bz = a.pos.z + c * f * k, ex = p.x - bx, ez = p.z - bz, d = Math.hypot(ex, ez), m = br * k + r; if (d < m) { const n = d > 1e-4 ? 1 / d : 0; p.x = bx + (n ? ex * n : c) * m; p.z = bz + (n ? ez * n : -s) * m; a.nudged = Math.min(1, (a.nudged || 0) + 0.12); a.nudgeSide = Math.sign(ex * c - ez * s) || 1; } }
+    }
   }
 
   play(a, name, fade = 0.4) {
@@ -167,6 +178,8 @@ export class Animals {
         a.target = new V(a.pos.x + Math.sin(away) * dist, 0, a.pos.z + Math.cos(away) * dist);
         if (!this.ok(a.target.x, a.target.z)) a.target = this.pickTarget(a);
       }
+      // leaned on, a cow looks round, and by and by makes way
+      if (a.nudged) { a.nudged = Math.max(0, a.nudged - dt * 0.5); if (a.nudged > 0.85 && a.state === 'idle' && !a.petted && !S.flee) { a.nudged = 0.3; a.state = 'walk'; a.t = 0; a.hurry = false; const y = a.yaw - 0.55 * a.nudgeSide; a.target = new V(a.pos.x + Math.sin(y) * 5, 0, a.pos.z + Math.cos(y) * 5); } }
       if (a.state === 'idle') {
         if (a.t > a.wait && !a.rearT) {
           a.state = 'walk'; a.t = 0; a.target = this.pickTarget(a);
@@ -189,15 +202,19 @@ export class Animals {
           a.state = 'idle'; a.t = 0; a.wait = 6 + this.rnd() * 18; a.hurry = false;
           if (run) a.home.set(a.pos.x, 0, a.pos.z); // settle where it ran to
         } else {
-          a.yaw = dampAngle(a.yaw, Math.atan2(tx, tz), run ? 5 : 1.6, dt);
-          const facing = Math.cos(a.yaw - Math.atan2(tx, tz));
-          want = (run || a.hurry ? S.run : S.walk) * Math.max(0.15, facing);
+          // round in a curve, stepping, never a spin on planted feet; and round whatever stands in the way
+          let to = Math.atan2(tx, tz); const L = S.length * 0.5, free = (y) => { for (const f of [L + 0.5, L + 1.6]) { const x = a.pos.x + Math.sin(y) * f, z = a.pos.z + Math.cos(y) * f; if (this.colliders.blockTop(x, z, 0.42, this.terrain.height(x, z), 0.25) > -Infinity || this.crowded(a, x, z)) return false; } return true; };
+          if (!free(a.yaw)) { a.side ||= Math.sin(to - a.yaw) >= 0 ? 1 : -1; for (const k of [0.6, 1.2, 1.9]) { if (free(a.yaw + k * a.side)) { to = a.yaw + k * a.side; break; } if (free(a.yaw - k * a.side)) { to = a.yaw - k * a.side; a.side *= -1; break; } } a.blocked = (a.blocked || 0) + dt; } else { a.blocked = 0; a.side = 0; }
+          const diff = Math.atan2(Math.sin(to - a.yaw), Math.cos(to - a.yaw)), rate = S.turn * (run ? 3.2 : a.hurry ? 1.9 : 1), wr = Math.max(-rate, Math.min(rate, diff * 1.6)) * Math.min(1, a.speed / (S.walk * 0.6) + 0.25);
+          a.spin = damp(a.spin || 0, wr, run ? 8 : 3.5, dt);
+          want = (run || a.hurry ? S.run : S.walk) * (a.blocked ? 0.6 : Math.max(run ? 0.6 : 0.62, Math.cos(diff)));
+          if (a.blocked > 5) { a.target = this.pickTarget(a); a.blocked = 0; }
         }
       }
-      a.speed = damp(a.speed, want, 3, dt);
+      if (!want) a.spin = damp(a.spin || 0, 0, 5, dt); a.yaw += (a.spin || 0) * dt; a.speed = damp(a.speed, want, want > a.speed ? 1.8 : 3, dt);
       if (a.speed > 0.01) {
         const nx = a.pos.x + Math.sin(a.yaw) * a.speed * dt, nz = a.pos.z + Math.cos(a.yaw) * a.speed * dt;
-        if (this.ok(nx, nz)) { a.pos.x = nx; a.pos.z = nz; } else { a.state = 'idle'; a.t = 0; a.wait = 1; a.target = null; }
+        const f = S.length * 0.42; if (this.ok(nx, nz) && this.colliders.blockTop(nx + Math.sin(a.yaw) * f, nz + Math.cos(a.yaw) * f, 0.3, a.pos.y, 0.25) === -Infinity && !(dp < S.length * 0.5 + 0.45 && Math.cos(Math.atan2(-dx, -dz) - a.yaw) > 0.55)) { a.pos.x = nx; a.pos.z = nz; } else { a.speed = damp(a.speed, 0, 12, dt); if ((a.held = (a.held || 0) + dt) > 0.8) { a.held = 0; a.state = 'idle'; a.t = 0; a.wait = 1.5; a.target = null; } }
       }
       // ground + slope pitch
       const h = this.terrain.height(a.pos.x, a.pos.z);

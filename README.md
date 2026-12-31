@@ -25,9 +25,10 @@ Your progress is saved in the browser: the time, day, season, journal and where 
 | | |
 |---|---|
 | Wander | WASD to walk, Shift to run, **Space** to jump, drag the mouse to look, wheel to zoom |
+| The map | **N** or the Map button. Tap anywhere: a dotted route is drawn along the paths, on the map and on the ground ahead of him. **Auto** (or **F**) and he runs it himself; any move key takes over |
 | Moves | Number keys **1–9, 0, -, =** do a move straight away (**1** jumps). **G** (or the Moves button) lists them all: sit in the grass, kneel, stretch, strut, stick tricks, trip, flop and play dead. Walk to stop. These are your Mixamo clips |
 | Swim | Walk to the end of the dock and **E** dives in, or wade out past your depth. WASD to swim, Shift to go faster; head for the shore to climb out |
-| The lantern works | A Meiji-style brick mill with a sawtooth tiled roof, up the gravel lane off the meadow lane east of the village. Pull the lever by the engine (**E**) and the boiler fire roars, the flywheel turns the line shaft, the press gears mesh and paper lanterns ride the conveyor; the chimney smokes. **E** at a workbench to sit and make a paper lantern (it goes in your journal). The wall clock keeps the valley's time |
+| The lantern works | A Meiji-style brick mill with a sawtooth tiled roof, up the gravel lane off the meadow lane east of the village. It is at work when you come: the steam engine turns the flywheel and the line shaft, belts drive four timber stamps, the beater vat and the calender that presses the wet paper, and finished lanterns travel round the hall on hooks. The lever by the engine (**E**) stops and starts it. **E** at a workbench to sit and make a paper lantern (it goes in your journal). The wall clock keeps the valley's time |
 | Hike the ridge | The trail leaves the east lake path and climbs the hill north of the lake in switchbacks, with marker posts, stepping stones, signposts and stone lanterns. **E** at the trailhead and he walks it himself (any move key takes over). On top: a pavilion on a stone terrace (sit and take in the view; time drifts), a brass scope that looks across to the treehouse, a cairn, a campfire to light and sit by, and at night **E** to lie back and watch the stars. **E** at the top to hike back down |
 | Nao's lantern | The story's thread, shown at the top right: the works, then the bench, then the beacon on the ridge |
 | The islet | An arched bridge leaves the lake path west of the dock. A log to sit on, a stone lantern, a blossom tree and water on every side; swim under the arch, or walk round it on the ice |
@@ -102,14 +103,19 @@ Rain comes on its own on some days. In winter the lake freezes from bank to bank
   - The lantern works (`public/models/factory.glb`, `src/world/factory.js`) was also modelled in Unreal (`work/unreal/factory.py`): brick walls in stretcher bond with sawtooth gables, a kawara-tiled sawtooth roof over steel trusses, a stone plinth and steps, an entrance canopy with chōchin and a noren, a boiler and chimney, a steam engine and flywheel, a line shaft with belts to a paper press and a conveyor, drying racks, a glazed office, a wall clock, lamps, pipes and stock. Its brick and concrete were rendered from Unreal material graphs and its occlusion baked against the whole hall. It stands on a levelled yard cut into the meadow slope.
   - The summit lookout (`public/models/summit.glb`, `work/unreal/pavilion.py`) is an azumaya, the open pavilion of Japanese hill paths: a coursed-stone terrace with steps, cedar posts, benches on three sides and a hipped kawara roof, with a brass scope, also with baked occlusion. The peak is levelled for it and a vista is cut through the trees below.
   - Blender modelled the trail props (`public/models/props_trail.glb`: marker posts, signposts with arrow boards, a stone tōrō, faceted granite boulders, a cairn, a log bench, a campfire ring, stepping stones) and the works' yard (`props_factory.glb`: woodpile, handcart, fire buckets, bamboo rack, coal, rain tub, lantern-maker's benches and stools), weathered with moss and dirt in vertex colours.
+  - `src/render/aged.js` and `patina.js` wear the buildings: scanned surfaces laid over the models in the shader (the grain runs along each board), then soot under roofs, damp at floors, rain runs, dust, and paint that has peeled where it would. `?noage` turns it off.
+  - `millworks.js`: the machines of the works, built from `life.js`'s small kit of bevelled boxes, lathed parts, gears, wheels and belts, all geared to one crank angle.
+  - `homelife.js`: what stirs in the rooms by itself. Lamps swing on their hooks, curtains, herbs and washing move in the air, kettles steam, clocks keep the valley's time, and sunbeams stand in the windows with dust in them. The clock, washing, rug, sheepskin and drying boards come from Blender (`work/blender/home_props.py`).
 - `src/actors/`:
   - The wanderer, an original character built from primitives with procedural animation: walk, run, sit, dangle, fish, shake, pick, sleep.
-  - The player's body is your cowboy, rigged by Mixamo, with your 20 Mixamo clips (`public/models/cowboy_anim.glb`, built by `work/build_motions.mjs`). `rig.js` blends them over the wanderer's procedural motion: the walk, fishing and branch sitting stay procedural, while run, swim, jump, kneel, lying, sleeping, petting, the bench and the moves are clips. Add `?norig` to see the old body.
-  - The third-person camera.
+  - The player's body is your cowboy, rigged by Mixamo, with your 22 Mixamo clips (`public/models/cowboy_anim.glb`, built by `work/build_motions.mjs`). `rig.js` blends them over the wanderer's procedural motion: fishing and branch sitting stay procedural, while walk, run, swim, jump, kneel, lying, sleeping, petting, the bench and the moves are clips. Add `?norig` to see the old body.
+  - The third-person camera. Indoors each building says where it may stand; when that changes at once (another room, the tower stair) the difference is carried over and eased away, so it never cuts.
   - Animals: the cow and horse use model clips plus procedural leg bones, the deer and stag use clips, and the bear walks with a vertex-shader gait.
   - Robins and flocks of birds.
 - `src/systems/`:
   - Day/night, weather and seasons.
+  - `route.js`: a walking route to any point on the map (A* over paths, slopes, bridges and doors, then smoothed), drawn as dots.
+  - `places.js`: the small sounds of each place, heard where they are made: clocks, kettles, stoves, belts, the lens clockwork, washing and a halyard in the wind; and what is underfoot indoors (iron, flagstone, boards, wool).
   - Activities: fishing, sitting, shaking, picking, resting and sleeping.
   - Particles: petals, rain, snow, chimney smoke, fireflies.
   - Butterflies and leaping fish.
@@ -126,7 +132,9 @@ URL flags for quick checks: `?play` skips the title, `?hour=18.5`, `?season=0..3
 `?ocean=js` runs the water and fish without WebGPU. `work/walls_check.mjs` runs at every wall and object to see that
 nothing can be walked through, `work/ocean_check.mjs` compares the WGSL solvers with the JavaScript ones, and
 `work/check_all.mjs` plays through the whole game, `work/story_check.mjs` the story from the first step to the last page, and
-`work/isle_check.mjs` the bridge, the islet and the ice. `work/room_check.mjs` renders the room scenes in one headless session.
+`work/isle_check.mjs` the bridge, the islet and the ice. `work/living_check.mjs` measures the small things: how he
+walks, that animals are solid, a tapped route run by itself, the works at work, clocks, lamps, the tower camera, the beacon's light
+and the sounds of each place. `work/room_check.mjs` renders the room scenes in one headless session.
 
 `work/shot.mjs` takes headless screenshots. `test/viewer.html` and `test/wanderer.html` show the models on their own.
 

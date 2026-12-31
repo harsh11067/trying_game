@@ -16,7 +16,7 @@ export class Story {
     const q = { x: 42, z: -306 }; this.beaconAt = new V(q.x, app.terrain.height(q.x, q.z), q.z);
     app.colliders.addCircle(q.x, q.z, 0.78, 'beacon');
     this.beaconK = 0; this.beaconW = 0; this.beacon = { set: (k, now) => { this.beaconW = k; if (now) this.beaconK = k; } };
-    this.beaconSpot = Object.assign(this.beaconAt.clone().add(new V(0, 2.0, 0)), { indoor: 0, color: new THREE.Color('#ff8b3c'), fire: true, flick: 1, range: 26 });
+    this.beaconSpot = Object.assign(this.beaconAt.clone().add(new V(0, 2.0, 0)), { indoor: 0, color: new THREE.Color('#ff944a'), fire: true, flick: 1, range: 26 });
     this.lampSpot = Object.assign(new V(), { indoor: 0, color: new THREE.Color('#ffa552'), fire: true, flick: 1, range: 13 });
     this.wispSpot = Object.assign(new V(), { indoor: 0, color: new THREE.Color('#ffb066'), fire: true, flick: 1, range: 18 });
     this.heldAt = new V(); this.held = null; this.swing = new V(); this.swingV = new V(); this.lastHand = new V(); this.reachW = 0; this.crackle = 0;
@@ -54,7 +54,6 @@ export class Story {
       a.activities.toast('The beacon burns over the valley. It can be seen from every window by the lake.', 6); a.save?.();
     });
   }
-  journalLine() { return ['', 'a <b>broken lantern frame</b>, in your bag', '<b>Nao’s lantern</b>, mended; the ridge is still dark', 'the <b>beacon</b> is burning on the ridge'][this.step]; }
   // where the thread leads next (the map marks it)
   goal() { const F = this.app.factory; return this.step === 1 ? { x: F.spots.benches[0].seat.x, z: F.spots.benches[0].seat.z, name: 'Nao’s bench, in the lantern works' } : this.step === 2 ? { x: this.beaconAt.x, z: this.beaconAt.z, name: 'The dark beacon' } : null; }
 
@@ -87,24 +86,24 @@ export class Story {
     const a = this.app, rig = a.rig, p = a.player; if (!rig?.ok) return;
     if (a.mode === 'play') {
       if (this.stood && !a.activities.active) { this.stood = null; for (const l of Object.values(this.lanterns)) l.visible = false; }
-      const free = this.step === 2 && !a.activities.active && !p.swimming && !p.locked && !(rig.wgt > 0.3 && !rig.action?._auto) && !(p.air);
+      const free = this.step === 2 && !a.activities.active && !p.swimming && !p.locked && !(rig.wgt > 0.3 && !rig.action?._auto && rig.name !== 'turnBack') && !(p.air);
       if (free && this.held !== 'mended') { this.held = 'mended'; this.holdO = { r: 0.16, f: 0.27, d: 0.44 }; } this.reachW = damp(this.reachW, free ? 1 : 0, 7, dt); if (!free && this.reachW < 0.05) this.held = null;
       if (!this.hung && !this.stood) this.lanterns.mended.visible = this.held === 'mended';
       if (this.step !== 2 && this.held && a.mode === 'play') this.hold(null);
     }
     if (!this.held || this.reachW < 0.01) { rig.reach = null; return; }
-    const o = this.holdO, y = p.yaw, s = this._s ||= new V(), R = this._reach ||= { p: new V(), pole: new V(), w: 1, curl: 1.15 }, bob = p.w.speed > 0.2 ? Math.sin(p.w.phase * 2) * 0.012 : 0;
+    const o = this.holdO, y = p.yaw, s = this._s ||= new V(), R = this._reach ||= { p: new V(), pole: new V(), w: 1, curl: [1.25, 1.5, 0.9], hand: new THREE.Quaternion() }, bob = p.w.speed > 0.2 ? Math.sin(p.w.phase * 2) * 0.012 : 0;
     s.copy(p.pos); const rx = -Math.cos(y), rz = Math.sin(y), fx = Math.sin(y), fz = Math.cos(y), sh = 1.42;      // his right hand is at -x of the way he faces
-    R.p.set(s.x + rx * (0.19 + o.r * 0.6) + fx * o.f, s.y + sh - o.d + bob, s.z + rz * (0.19 + o.r * 0.6) + fz * o.f); R.pole.set(rx * 0.55 - fx * 0.35, -1, rz * 0.55 - fz * 0.35).normalize(); R.w = this.reachW * (rig.name === 'run' ? 0.92 : 1); rig.reach = { R };
+    R.p.set(s.x + rx * (0.19 + o.r * 0.6) + fx * o.f, s.y + sh - o.d + bob, s.z + rz * (0.19 + o.r * 0.6) + fz * o.f); R.pole.set(rx * 0.55 - fx * 0.35, -1, rz * 0.55 - fz * 0.35).normalize(); R.w = this.reachW * (rig.name === 'run' ? 0.92 : 1); rig.handHang('R', y, R.hand, -0.22, 0.1); rig.reach = { R };
   }
   // after: the lantern hangs from the fingers and swings
   late(dt) {
     const a = this.app, env = a.env, rig = a.rig, t = env.elapsed; if (!this.fireG) return;
     if (this.held && rig?.ok) {
-      const l = this.lanterns[this.held], hand = rig.rt.bones.handR, h = this._h ||= new V(), f = this._f ||= new V(); hand.getWorldPosition(h); (hand.children.find((c) => c.isBone) || hand).getWorldPosition(f); h.lerp(f, 0.92); h.y -= 0.018;
+      const l = this.lanterns[this.held], h = this._h ||= new V(), f = this._f ||= new V(); rig.gripAt('R', h);
       if (this.lastHand.distanceToSquared(h) > 1) { this.lastHand.copy(h); this.swing.set(0, 0, 0); this.swingV.set(0, 0, 0); }
       const d = Math.max(dt, 1 / 200); this.swingV.x += ((h.x - this.lastHand.x) / d * -2.2 - this.swing.x * 38 - this.swingV.x * 1.9 + Math.sin(t * 1.7) * env.wind * 1.4) * dt; this.swingV.z += ((h.z - this.lastHand.z) / d * -2.2 - this.swing.z * 38 - this.swingV.z * 1.9 + Math.cos(t * 1.31) * env.wind) * dt; this.swing.addScaledVector(this.swingV, dt).clampLength(0, 0.55); this.lastHand.copy(h);
-      l.position.copy(h); const q = this._q ||= new THREE.Quaternion(), n = this._n ||= new V(); q.setFromAxisAngle(UP, a.player.yaw + 0.5 + Math.sin(t * 0.8) * 0.12); l.quaternion.setFromUnitVectors(n.set(0, -1, 0), f.set(this.swing.x, -1, this.swing.z).normalize()).multiply(q); this.heldAt.copy(l.userData.centre).applyQuaternion(l.quaternion).add(h);
+      l.position.copy(h); const q = this._q ||= new THREE.Quaternion(), n = this._n ||= new V(); q.setFromAxisAngle(UP, a.player.yaw + 0.08 + Math.sin(t * 0.8) * 0.05); l.quaternion.setFromUnitVectors(n.set(0, -1, 0), f.set(this.swing.x, -1, this.swing.z).normalize()).multiply(q); this.heldAt.copy(l.userData.centre).applyQuaternion(l.quaternion).add(h);
     }
     const lit = this.lanterns.mended, on = lit.visible, fl = 0.86 + 0.09 * Math.sin(t * 11.7) * Math.sin(t * 3.1) + 0.05 * Math.sin(t * 27); this.lampGlow.visible = on;
     if (on) { const c = this._c ||= new V(); c.copy(lit.userData.centre).applyQuaternion(lit.quaternion).add(lit.position); this.lampSpot.copy(c); this.lampGlow.position.copy(c); this.lampGlow.material.opacity = (0.12 + 0.55 * env.lampFactor) * fl; lit.userData.paper.emissiveIntensity = (0.5 + 1.25 * env.lampFactor) * fl; this.lampSpot.indoor = 1.9; this.lampSpot.flick = fl; } else this.lampSpot.indoor = 0;
@@ -112,7 +111,10 @@ export class Story {
     // the beacon
     this.beaconK += (this.beaconW - this.beaconK) * Math.min(1, dt * (this.beaconW > this.beaconK ? 0.55 : 1.1)); const k = this.beaconK, U = this.fireG.userData, m = U.flames.userData.mat, flick = 0.84 + 0.1 * Math.sin(t * 9.7) + 0.06 * Math.sin(t * 21.3 + 1);
     U.flames.visible = k > 0.02; m.uniforms.uTime.value = t; m.uniforms.uF.value = Math.min(1, k * 1.2) * (0.92 + 0.08 * flick); U.flames.scale.set(0.6 + 0.4 * k, 0.25 + 0.75 * k * (0.9 + 0.1 * flick), 0.6 + 0.4 * k);
-    const dark = 0.12 + 0.88 * env.lampFactor; U.ember.material.opacity = Math.max(k, this.beaconW ? 0 : Math.min(1, k * 3)) * dark; { const D = a.camera.position.distanceTo(this.beaconAt), h0 = U.h0 ||= U.halo.scale.x; U.halo.scale.setScalar(h0 * (1 + Math.max(0, D - 40) / 130)); U.halo.material.opacity = k * flick * dark * 0.8; }     // far off it is a star on the ridge this.beaconSpot.indoor = 9 * k; this.beaconSpot.flick = flick; if (this.smoke) this.smoke.smoking = this.beaconW > 0;
+    const dark = 0.12 + 0.88 * env.lampFactor; U.ember.material.opacity = Math.max(k, this.beaconW ? 0 : Math.min(1, k * 3)) * dark; { const D = a.camera.position.distanceTo(this.beaconAt), h0 = U.h0 ||= U.halo.scale.x; U.halo.scale.setScalar(h0 * (1 + Math.max(0, D - 40) / 130)); 
+      // (far off it is a star on the ridge; close to, the fire's own light does the work, and the glow must not lie like paint on all that stands behind it)
+      const far = THREE.MathUtils.smoothstep(D, 9, 60); U.halo.material.opacity = k * flick * dark * (0.07 + 0.73 * far); }
+    this.beaconSpot.indoor = 9 * k; this.beaconSpot.flick = flick; if (this.smoke) this.smoke.smoking = this.beaconW > 0;
     const lis = a.mode === 'film' ? a.camera.position : a.player.pos, dist = lis.distanceTo(this.beaconAt); if (k > 0.2 && dist < 24 && (this.crackle -= dt) < 0) { this.crackle = 0.22 + Math.random() * 0.5; a.audio?.started && a.audio.fx?.('crackle', { vol: 0.3 * k * (1 - dist / 24), rate: 0.75 + Math.random() * 0.35 }); }
   }
 }

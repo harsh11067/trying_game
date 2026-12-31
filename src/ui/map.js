@@ -31,6 +31,11 @@ const LANDMARKS = [
   { name: 'South cove', x: COVE.x, z: COVE.z, kind: 'cove' },
   ...CABINS.map((c, i) => ({ name: 'Hut', x: c.x, z: c.z, yaw: c.yaw, s: c.s, kind: 'hut', id: 'hut' + i })),
 ];
+// where a walker heading for a place means to end up: its door, its steps, its bench
+const arrive = (app, l) => {
+  const at = (v) => (v ? { x: v.x, y: v.y, z: v.z } : null), s = { treehouse: () => app.treehouse.doorPos, works: () => app.factory.spots.benches[0].approach, khata: () => app.khata.spots.front, lighthouse: () => app.lighthouse.spots.door, lookout: () => app.trail.spots.summit, trailhead: () => app.trail.spots.trailhead, dock: () => app.village.dockEnd, branch: () => app.shoreTree.approach, cedars: () => app.cedar.spots.rest.approach, cove: () => app.shore.spots.boat.approach, isle: () => app.shore.isle && null }[l.kind];
+  let p = null; try { p = at(s?.()); } catch { /* not built */ } return { name: l.kind === 'hut' ? 'The hut' : l.name, ...(p || { x: l.x, z: l.z }) };
+};
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 // bearing from (x,z) to (tx,tz): north is -z
 const bearing = (x, z, tx, tz) => COMPASS[Math.round(((Math.atan2(tx - x, -(tz - z)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
@@ -41,6 +46,7 @@ const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
 
 export function initMap(app) {
   const el = $('map'), base = $('map-base'), over = $('map-over'), list = $('map-near'), closeBtn = $('map-close');
+  const canvas = $('map-canvas'), rName = $('mr-name'), rFar = $('mr-far'), rAuto = $('mr-auto'), rClear = $('mr-clear');
   let painted = false, open = false, raf = 0, opener = null, lastList = 0, size = 0;
 
   const toPx = (x, z) => [((x - X0) / VIEW) * size, ((z - Z0) / VIEW) * size];
@@ -242,7 +248,7 @@ export function initMap(app) {
   }
 
   // ---------------------------------------------------------------- live layer
-  let t0 = performance.now();
+  let t0 = performance.now(), lastHtml = '';
   function drawMarker() {
     const ctx = over.getContext('2d');
     ctx.clearRect(0, 0, size, size);
@@ -252,6 +258,7 @@ export function initMap(app) {
       const [gx, gy] = toPx(goal.x, goal.z), q = size / 700, w = 0.5 + 0.5 * Math.sin((performance.now() - t0) / 420);
       ctx.strokeStyle = '#f08a3c'; ctx.lineWidth = 2.4 * q; ctx.beginPath(); ctx.arc(gx, gy, (11 + 2 * w) * q, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = `rgba(255,190,110,${0.35 + 0.3 * w})`; ctx.beginPath(); ctx.arc(gx, gy, 5 * q, 0, Math.PI * 2); ctx.fill();
     }
+    drawRoute(ctx);
     const [px, py] = toPx(p.x, p.z);
     const k = size / 700, yaw = app.player.yaw || 0;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);              // facing, in map space (x right, z down)
@@ -272,6 +279,33 @@ export function initMap(app) {
     ctx.beginPath(); ctx.moveTo(12 * k, 0); ctx.lineTo(-7 * k, 7 * k); ctx.lineTo(-3 * k, 0); ctx.lineTo(-7 * k, -7 * k); ctx.closePath();
     ctx.fill(); ctx.stroke(); ctx.restore();
   }
+  // the way: a dot every few metres from where he is, walking slowly toward the place, and a pin where it ends
+  function drawRoute(ctx) {
+    const R = app.routes; if (!R?.path) return; const P = R.path, q = size / 700, step = (9.5 * q) / (size / VIEW), drift = ((performance.now() - t0) / 1000 * 5) % step;
+    const dots = (r, fill) => { ctx.fillStyle = fill; ctx.beginPath(); let next = P[Math.min(R.i, P.length - 1)].d + drift; for (let i = R.i; i < P.length; i++) if (P[i].d >= next) { const [x, y] = toPx(P[i].x, P[i].z); ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); next += step; } ctx.fill(); };
+    dots(3.5 * q, 'rgba(48, 22, 14, 0.85)'); dots(2.3 * q, '#fff3d6');
+    const e = P[P.length - 1], [x, y] = toPx(e.x, e.z); ctx.fillStyle = '#e0553a'; ctx.strokeStyle = '#fff6ea'; ctx.lineWidth = 1.8 * q; ctx.beginPath(); ctx.arc(x, y - 13 * q, 6.2 * q, Math.PI * 0.86, Math.PI * 0.14); ctx.lineTo(x, y); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff6ea'; ctx.beginPath(); ctx.arc(x, y - 13.5 * q, 2.2 * q, 0, Math.PI * 2); ctx.fill();
+  }
+  const far = (m) => (m < 995 ? `${Math.max(5, Math.round(m / 5) * 5)} m` : `${(m / 1000).toFixed(1)} km`);
+  function showRoute() {
+    const R = app.routes, on = !!R?.path; rAuto.disabled = rClear.disabled = !on;
+    if (on) { const s = R.left / 4.4; rName.textContent = R.goal.name; rFar.textContent = `${far(R.left)} on foot, about ${s < 40 ? 'half a minute' : s < 90 ? 'a minute' : `${Math.round(s / 60)} minutes`} at a run${R.short > 6 ? `. The way ends ${far(R.short)} short of it.` : '.'}`; }
+  }
+  function choose(to) {
+    const R = app.routes; if (!R) return; rName.textContent = 'Looking for the way…'; rFar.textContent = '';
+    requestAnimationFrame(() => setTimeout(() => { const r = R.set(to); if (r) showRoute(); else { rName.textContent = 'No way there from here'; rFar.textContent = app.player.swimming ? 'Swim ashore first, then try again.' : 'Come down to open ground first, or pick somewhere nearer.'; rAuto.disabled = rClear.disabled = true; } drawMarker(); }, 0));
+  }
+  canvas.addEventListener('click', (e) => {
+    const r = canvas.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fz = (e.clientY - r.top) / r.height, x = X0 + fx * VIEW, z = Z0 + fz * VIEW, near = (20 / r.width) * VIEW;
+    const goal = app.story?.goal(), all = [...(goal ? [{ ...goal, kind: 'goal' }] : []), ...LANDMARKS]; let best = null, bd = near; for (const l of all) { const d = Math.hypot(l.x - x, l.z - z); if (d < bd) { bd = d; best = l; } }
+    choose(best ? arrive(app, best) : { x, z, name: placeName(x, z) });
+  });
+  // a spot on the open map is named by what it is near
+  function placeName(x, z) { let best = null, bd = 1e9; for (const l of LANDMARKS) { const d = Math.hypot(l.x - x, l.z - z); if (d < bd) { bd = d; best = l; } } const n = best.kind === 'hut' ? 'a hut' : best.kind === 'pasture' || best.kind === 'dock' || best.kind === 'orchard' ? `the ${best.name.toLowerCase()}` : best.kind === 'treehouse' || best.kind === 'works' || best.kind === 'lighthouse' ? `the ${best.name.toLowerCase()}` : best.name; return bd < 60 ? `Near ${n}` : 'A spot in the open'; }
+  rAuto.onclick = () => { if (!app.routes?.path) return; app.routes.go(true); api.hide(); $('c')?.focus?.({ preventScroll: true }); };
+  rClear.onclick = () => { app.routes?.clear(); rName.textContent = 'Tap a place on the map'; rFar.textContent = 'A dotted line will show you the way.'; showRoute(); };
+  let places = [];
+  list.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) choose(arrive(app, places[+b.dataset.i])); });
   function updateList(force) {
     const now = performance.now();
     if (!force && now - lastList < 600) return;
@@ -282,9 +316,10 @@ export function initMap(app) {
     const items = [...(goal ? [{ ...goal, kind: 'goal' }] : []), ...LANDMARKS].map((l) => ({ ...l, d: Math.hypot(l.x - p.x, l.z - p.z) }))
       .sort((a, b) => (b.kind === 'goal') - (a.kind === 'goal') || a.d - b.d)
       .filter((l) => { if (l.kind === 'hut' || l.kind === 'oldtree') { if (seen.has(l.kind)) return false; seen.add(l.kind); } return true; })
-      .slice(0, 8);
-    const html = items.map((l) => `<li><span class="mn-name">${l.kind === 'hut' ? 'Nearest hut' : l.name}</span><span class="mn-where">${l.d < 12 ? 'here' : `${Math.round(l.d / 5) * 5} m ${bearing(p.x, p.z, l.x, l.z)}`}</span></li>`).join('');
-    if (list.innerHTML !== html) list.innerHTML = html;
+      .slice(0, 7);
+    places = items; showRoute();
+    const html = items.map((l, i) => `<li><button type="button" data-i="${i}"><span class="mn-name">${l.kind === 'hut' ? 'Nearest hut' : l.name}</span><span class="mn-where">${l.d < 12 ? 'here' : `${Math.round(l.d / 5) * 5} m ${bearing(p.x, p.z, l.x, l.z)}`}</span></button></li>`).join('');
+    if (lastHtml !== html) { const f = list.contains(document.activeElement) ? document.activeElement.dataset.i : null; lastHtml = list.innerHTML = html; if (f != null) list.querySelector(`[data-i="${f}"]`)?.focus({ preventScroll: true }); }
   }
   function loop() {
     if (!open) return;

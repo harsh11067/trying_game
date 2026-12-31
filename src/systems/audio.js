@@ -131,9 +131,10 @@ export class Audio {
   step(kind, speed) {
     if (!this.ctx || this.muted) return;
     const v = 0.22 + Math.min(1, speed / 5) * 0.25;
-    if (this.env.snow > 0.5 && kind !== 'wood' && kind !== 'water') kind = 'snow';
-    const name = kind === 'wood' ? 'wood' : kind === 'water' ? 'water' : kind === 'dirt' ? 'dirt' : kind === 'snow' ? 'snow' : 'grass';
-    this.fx(name, { vol: v * (name === 'grass' ? 0.8 : 1), rate: 0.9 + Math.random() * 0.2 });
+    if (this.env.snow > 0.5 && !/^(wood|water|iron|stone|wool)$/.test(kind)) kind = 'snow';
+    const name = kind === 'iron' || kind === 'stone' || kind === 'wool' ? kind : kind === 'wood' ? 'wood' : kind === 'water' ? 'water' : kind === 'dirt' ? 'dirt' : kind === 'snow' ? 'snow' : 'grass';
+    this.fx(name, { vol: v * (name === 'grass' ? 0.8 : name === 'iron' ? 0.62 : name === 'wool' ? 0.7 : 1), rate: 0.9 + Math.random() * 0.2, rev: this.roomRev || 0 });
+    if (Math.random() < 0.55) this.fx('swish', { vol: 0.022 + Math.min(1, speed / 5) * 0.03, rate: 0.85 + Math.random() * 0.3 });      // his coat
   }
   splash(big = 1) { this.fx('splash', { vol: 0.5 * big, rate: 1.1 - big * 0.2, rev: 0.2 }); }
   plop() { this.fx('plop', { vol: 0.35, rate: 0.9 + Math.random() * 0.3 }); }

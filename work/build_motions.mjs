@@ -24,6 +24,7 @@ const KEYS = {
   'Swimming To Edge': 'swim', 'Sweep Fall': 'sweepFall', 'Standing React Death Forward': 'fallForward',
   'Dying': 'dying', 'Standing Melee Attack 360 Low': 'spinStrike', 'Two Hand Sword Combo': 'swordCombo',
   'Sword And Shield Power Up': 'powerUp', 'Catwalk Walk Forward Arc 90R': 'catwalkTurn', 'Catwalk Walk Stop': 'catwalkStop',
+  'Brutal To Happy Walking': 'walk', 'Walking Turn 180': 'turnBack',
 };
 const loader = new FBXLoader();
 const parse = (f) => { const b = fs.readFileSync(path.join(dir, f)); return loader.parse(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), ''); };
@@ -48,6 +49,9 @@ base.traverse((o) => {
   if (!o.isSkinnedMesh) return;
   const g = o.geometry;
   for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'skinIndex', 'skinWeight'].includes(k)) g.deleteAttribute(k);
+  // FBX counts a texture's height from the bottom, glTF from the top: unturned, he wears every texture upside down
+  // (hands on the back of the coat, no iris in the eye) and only the face, painted the same both ways, looks right
+  { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i)); }
   const before = g.attributes.position.count;
   o.geometry = mergeVertices(g, 1e-4);
   console.log('mesh', o.name, 'verts', before, '→', o.geometry.attributes.position.count, 'groups', o.geometry.groups.length);

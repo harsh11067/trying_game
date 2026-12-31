@@ -180,7 +180,7 @@ export class Khata {
       this.terraceSpot = this.toWorld(8.75, 1.45, -1.2);
     }
     // kilims on the floor; embroidered cloths over the windows and along the table
-    const rug = (x, z, w, l, ry) => { const g = new THREE.PlaneGeometry(w, l, 6, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, 0.004 + 0.006 * Math.sin(p.getX(i) * 5.1 + x) * Math.sin(p.getY(i) * 3.7)); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.rugMat ||= std({ map: kilim, roughness: 1 })); m.rotation.set(-Math.PI / 2, 0, ry); m.position.set(x, FLOOR + 0.012, z); m.receiveShadow = true; this.inner.add(m); };
+    const rug = (x, z, w, l, ry) => { const g = new THREE.PlaneGeometry(w, l, 6, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, 0.004 + 0.006 * Math.sin(p.getX(i) * 5.1 + x) * Math.sin(p.getY(i) * 3.7)); g.computeVertexNormals(); const m = new THREE.Mesh(g, this.rugMat ||= Object.assign(std({ map: kilim, color: '#c4b098', roughness: 1 }), { name: 'RugA', userData: { key: 'RugA' } })); m.rotation.set(-Math.PI / 2, 0, ry); m.position.set(x, FLOOR + 0.012, z); m.receiveShadow = true; this.inner.add(m); };
     rug(2.2, -0.95, 1.55, 2.5, Math.PI / 2); rug(-4.5, -0.6, 1.05, 2.3, 0); rug(-1.45, 1.55, 0.9, 1.5, 0);
     const cloth = std({ map: rushnyk, side: THREE.DoubleSide, roughness: 1 });
     // a long towel hung over a peg rail in a swag: the middle dips, the ends fall straight either side

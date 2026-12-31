@@ -42,13 +42,21 @@
 
   <div id="hud" class="hidden">
     <div id="clock"><span id="clock-time">18:30</span><span id="clock-season">Spring</span><span id="clock-weather"></span></div>
-    <div id="journal"></div>
+    <div id="aside">
+      <div id="route" class="hidden" role="group" aria-label="Your route">
+        <span class="rt-line" aria-hidden="true"></span>
+        <span class="rt-text"><span id="rt-name"></span><span id="rt-far"></span></span>
+        <button type="button" class="pill" id="rt-auto" aria-keyshortcuts="F" aria-pressed="false">Auto <kbd>F</kbd></button>
+        <button type="button" class="pill rt-x" id="rt-clear" aria-label="Drop this route">×</button>
+      </div>
+      <div id="journal"></div>
+    </div>
     <div id="prompt"><kbd>E</kbd><span id="prompt-text"></span></div>
     <div id="toast"></div>
     <div id="help">
       <div><kbd>W A S D</kbd> walk · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump · <kbd>1</kbd>–<kbd>9</kbd> moves (<kbd>G</kbd> list) · <kbd>Mouse</kbd> look · <kbd>Wheel</kbd> zoom</div>
       <div><kbd>E</kbd> interact · <kbd>R</kbd> rain · <kbd>Y</kbd> next season · <kbd>T</kbd> hold to pass time</div>
-      <div><kbd>I</kbd> home (inside the treehouse) · <kbd>P</kbd> music · <kbd>N</kbd> map · <kbd>M</kbd> sound on/off · <kbd>H</kbd> hide help · <button type="button" class="linkish" id="help-about" aria-keyshortcuts="B">About &amp; credits <kbd>B</kbd></button></div>
+      <div><kbd>I</kbd> home (inside the treehouse) · <kbd>P</kbd> music · <kbd>N</kbd> map and routes · <kbd>F</kbd> run the route · <kbd>M</kbd> sound on/off · <kbd>H</kbd> hide help · <button type="button" class="linkish" id="help-about" aria-keyshortcuts="B">About &amp; credits <kbd>B</kbd></button></div>
     </div>
     <div id="hud-buttons" role="group" aria-label="Valley controls">
       <button type="button" class="pill" id="btn-speed" aria-describedby="speed-tip">
@@ -188,15 +196,20 @@
       <p class="overline">Map</p>
       <h2 id="map-title">The island <span class="jp-inline" lang="ja">夕暮れ</span></h2>
       <div class="map-body">
-        <div class="map-canvas" role="img" aria-label="Painted map of the valley, north up, with an arrow for you">
+        <div class="map-canvas" id="map-canvas" role="img" aria-label="Painted map of the valley, north up, with an arrow for you. Tap anywhere to find the way there; the list beside it does the same from the keyboard.">
           <canvas id="map-base"></canvas>
           <canvas id="map-over"></canvas>
           <p class="map-painting" aria-hidden="true">Painting the map…</p>
         </div>
         <section class="map-side" aria-labelledby="map-near-title">
+          <div class="map-route" id="map-route">
+            <p class="mr-name" id="mr-name" role="status">Tap a place on the map</p>
+            <p class="small" id="mr-far">A dotted line will show you the way.</p>
+            <div class="mr-go"><button type="button" class="pill mr-auto" id="mr-auto" disabled>Auto: run there</button><button type="button" class="pill" id="mr-clear" disabled>Clear</button></div>
+          </div>
           <p class="label" id="map-near-title">Around you</p>
           <ul class="map-near" id="map-near"></ul>
-          <p class="small" id="map-desc">North is up. The red arrow is you and the soft light is where you’re looking. <kbd>N</kbd> or <kbd>Esc</kbd> closes.</p>
+          <p class="small" id="map-desc">North is up. The red arrow is you and the soft light is where you’re looking. Any move key takes over from Auto. <kbd>N</kbd> or <kbd>Esc</kbd> closes.</p>
         </section>
       </div>
     </div>

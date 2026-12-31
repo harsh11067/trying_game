@@ -267,6 +267,9 @@ export class Wanderer {
     const spd = this.speed;
     const run = Math.min(1, Math.max(0, (spd - 2.2) / 2.5));
     const moving = spd > 0.15 && this.mode === 'move';
+    // setting off, the first step swings from where he stands: legs together, one foot already leaving the ground
+    if (moving && !this.wasMoving && (this.moveBlend ?? 0) < 0.35) this.phase = (Math.floor(this.phase / Math.PI) + 0.5) * Math.PI;
+    this.wasMoving = moving;
     if (moving) this.phase += (spd / this.stepLen(spd, run)) * Math.PI * dt;
     const ph = this.phase;
     const amp = Math.min(1, spd / 1.6);

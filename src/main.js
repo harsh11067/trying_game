@@ -16,7 +16,10 @@ import { Tracks, Kick, Banks, weather, weatherU, bakeCover } from './render/grou
 import { makeBlossomTree, treeUniforms } from './world/trees.js';
 import { Colliders } from './core/colliders.js';
 import { Treehouse } from './world/treehouse.js';
+import { ageBuildings } from './world/patina.js';
 import { Factory } from './world/factory.js';
+import { HomeLife } from './world/homelife.js';
+import { Places } from './systems/places.js';
 import { Lighthouse } from './world/lighthouse.js';
 import { Khata } from './world/khata.js';
 import { loadLayers } from './world/layers.js';
@@ -43,6 +46,7 @@ import { Audio } from './systems/audio.js';
 import { loadBank } from './systems/soundbank.js';
 import { Story } from './story/story.js';
 import { initPanels } from './ui/panels.js';
+import { Routes } from './systems/route.js';
 import { FarCull } from './systems/farcull.js';
 import { camFade } from './world/camfade.js';
 import { Moves } from './systems/moves.js';
@@ -141,8 +145,10 @@ async function build() {
   // the island's edge: rocks, stacks, driftwood, the cove's boat and net, gulls
   app.shore = new Shore(scene, app.terrain, app.colliders);
   // ships passing in the open sea to the south (Unreal), seen from the lighthouse gallery and its telescope
-  app.ships = new Ships(scene, app.lake);
+  app.ships = new Ships(scene, app.lake); let homeProps = null, kilim = null;
   await Promise.all([
+    loader.loadAsync(import.meta.env.BASE_URL + 'models/home_props.glb').then((g) => { homeProps = g.scene; }).catch((e) => console.warn('the clock and the washing did not load', e)),
+    new THREE.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'textures/khata/kilim.webp').then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; kilim = t; }).catch(() => {}),
     app.lighthouse.load(loader).catch((e) => console.warn('lighthouse did not load', e)),
     app.khata.load(loader).catch((e) => console.warn('grandma’s house did not load', e)),
     app.factory.load(loader).catch((e) => console.warn('lantern works did not load', e)),
@@ -183,13 +189,14 @@ async function build() {
     app.rig = params.has('rig')
       ? new CharacterRig(scene, loader, app.player.w, params.get('rig'), { keepHat: true, player: app.player })
       : new CharacterRig(scene, loader, app.player.w, import.meta.env.BASE_URL + 'models/cowboy_anim.glb', { look: import.meta.env.BASE_URL + 'models/cowboy.glb', player: app.player, terrain: app.terrain, height: 1.83 });
+    app.player.rig = app.rig;
     app.rig.ready.then(() => {
       if (!app.rig.has('swim')) return;
       app.player.canSwim = true;
       app.player.swimY = 1.34 * app.rig.model.scale.x * 100;   // the swim clip's waterline: ~134 cm up the rig (back just under the surface)
     });
   }
-  app.player.onStep = (kind, sp) => { audio.step(kind, sp); footfall(kind, sp); };
+  app.player.onStep = (kind, sp) => { audio.step(app.places?.ground(kind, app.player.pos) || kind, sp); footfall(kind, sp); };
   app.playerPos = app.player.pos;
   app.cam = new CameraRig(camera, app.terrain, app.colliders);
   app.cam.yaw = app.player.yaw + Math.PI;
@@ -205,7 +212,7 @@ async function build() {
   app.birds = new Birds(scene, loader, app.terrain, perches);
   app.birds.onFlap = (p) => { if (p.distanceTo(camera.position) < 25) audio.flap(); };
   app.birds.onSkim = (x, z) => app.lake?.addRipple(x, z, 0.35);   // swallows dipping to drink at dusk
-  app.animals = new Animals(scene, loader, app.terrain, app.colliders);
+  app.animals = new Animals(scene, loader, app.terrain, app.colliders); app.player.herd = app.animals;
   // a grey heron wading the shallows (modelled & rigged in Blender)
   app.heron = new Heron(scene, loader, app.terrain);
   app.heron.onStrike = (p) => { app.lake.addRipple(p.x, p.z, 0.8); if (p.distanceTo(camera.position) < 40) audio.plop(); };
@@ -280,8 +287,9 @@ async function build() {
   app.colliders.settle((x, z) => app.terrain.height(x, z));
   // prints, spray, snow banks, and snow and wet on whatever stands in the open
   app.tracks = new Tracks(renderer, app.terrain); app.kick = new Kick(scene, app.terrain); app.banks = new Banks(scene, app.terrain); app.lake.hiddenDuringReflection.push(app.kick.mesh, app.banks.group);
-  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); weather(outdoors);
+  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app); app.life = new HomeLife(app, homeProps, kilim); app.camera = camera; app.places = new Places(app, audio); if (homeProps && app.factory.works) app.factory.dryingBoards(homeProps, app.life.mat); weather(outdoors);
   app.activities = new Activities(app);
+  app.routes = new Routes(app); app.routes.onArrive = (g, was) => { if (was) app.activities.toast(g.name.startsWith('Near') || g.name.startsWith('A spot') ? 'Here you are.' : `${g.name}. Here you are.`, 3); }; app.routes.onTake = () => app.activities.toast('You take it from here. F sends him on again.', 2.6);
   app.moves = new Moves(app);
   singlePassGlass();
 }
@@ -359,6 +367,7 @@ function updateLighting(dt = 0) {
   scene.environmentIntensity = 1.15 * (1 - 0.72 * indoors);
   hemi.color.copy(p.amb); hemi.groundColor.copy(env.seasonCols.ground).multiply(p.sun).multiplyScalar(0.5 * day).lerp(p.amb, 0.35);
   hemi.intensity = Math.PI * (0.16 + 0.3 * indoors);
+  if (indoors > 0.01) { const l = p.amb.r * 0.3 + p.amb.g * 0.55 + p.amb.b * 0.15, k = 0.7 * indoors; hemi.color.lerp(tmpC.setRGB(l * 1.16, l * 0.98, l * 0.78), k); hemi.groundColor.lerp(tmpC.setRGB(l * 0.86, l * 0.62, l * 0.42), k); }      // under a roof the shade is what comes off brick, boards and lime
   { // the wanderer's edge light (rig.js): sky all round, the sun or moon when it stands behind him; none of it indoors
     const out = 1 - indoors, low = moon ? 1 : THREE.MathUtils.lerp(1, 0.35, Math.min(1, day * 1.6));
     heroU.uRimSky.value.copy(p.amb).lerp(p.hor, 0.4).multiplyScalar(0.9 * out); if (moon) heroU.uRimSky.value.add(tmpC.copy(env.moonLight).multiplyScalar(0.35 * out));
@@ -431,6 +440,13 @@ const ui = {
   season: document.getElementById('clock-season'), weather: document.getElementById('clock-weather'), help: document.getElementById('help'),
   fade: document.getElementById('fade'),
 };
+// the chosen way, top right: where to, how far, and the Auto button
+const chip = { el: document.getElementById('route'), name: document.getElementById('rt-name'), far: document.getElementById('rt-far'), auto: document.getElementById('rt-auto'), t: 0 };
+chip.auto.onclick = () => { app.routes?.go(!app.routes.auto); canvas.focus(); }; document.getElementById('rt-clear').onclick = () => { app.routes?.clear(); canvas.focus(); };
+function routeChip(dt) {
+  const R = app.routes, on = !!R.path; if (on === chip.on && (chip.t -= dt) > 0 && R.auto === chip.was) return; chip.t = 0.25; chip.on = on; chip.was = R.auto; chip.el.classList.toggle('hidden', !on); if (!on) return;
+  chip.name.textContent = R.goal.name; chip.far.textContent = `${Math.max(5, Math.round(R.left / 5) * 5)} m`; chip.auto.setAttribute('aria-pressed', String(R.auto));
+}
 let panels = null;   // About (B) and Music & sound (P), see src/ui/panels.js
 const titleT0 = { t: 0 };
 
@@ -443,6 +459,7 @@ function handleKeys(dt) {
   if (input.hit('b')) panels?.about.toggle();
   if (input.hit('p')) panels?.music.toggle();
   if (input.hit('n')) panels?.map.toggle();
+  if (input.hit('f') && app.mode === 'play') { if (app.routes.path) app.routes.go(!app.routes.auto); else app.activities.toast('Pick a place on the map (N) first; then F runs there.', 3); }
   if (input.hit('i') && app.mode === 'play') app.activities.goHome();
   if (!app.activities.active?.relax) env.timeScale = input.down('t') ? 70 : (panels?.settings.timeSpeed ?? 1);
 }
@@ -485,6 +502,7 @@ function frame() {
   if (app.mode === 'play') {
     app.activities.update(dt, input);
     app.moves.update(dt, input);
+    app.routes.update(dt, input); routeChip(dt);
     player.update(dt, input, app.cam.yaw, env.elapsed, app.activities.gaze || {});
     // the first time he swims out of his depth, say how it works
     if (player.swimming && !app.toldSwim && !app.activities.active) { app.toldSwim = true; app.activities.toast('Swimming. WASD to swim, Shift to go faster; head for the shore to climb out.', 4.5); }
@@ -521,7 +539,7 @@ function frame() {
   app.trail?.update(env, dt, who, audio);
   app.lighthouse?.update(env, dt, who, camera.position);
   app.boats?.update(dt); app.nature?.update(env, camera.position);
-  app.khata?.update(env, dt, who, camera.position);
+  app.khata?.update(env, dt, who, camera.position); app.life?.update(dt, env, who);
   app.cedar?.update(env, dt, camera.position);
   app.shore?.update(env, dt, camera.position);
   app.village.update(env, dt);
@@ -552,7 +570,7 @@ function frame() {
   let li = 0;
   if (inside > 0.01) {
     const spots = room === th ? th.lampSpots : room === lh || room === kh ? room.spotsFor(focus, app.lampLights.length)
-      : [fa.fireSpot, ...fa.lampSpots.slice().sort((a, b) => a.distanceToSquared(focus) - b.distanceToSquared(focus))].slice(0, app.lampLights.length);
+      : fa.spotsFor(focus, app.lampLights.length, env.lampFactor);
     for (const s of spots) {
       const l = app.lampLights[li++];
       l.position.copy(s);
@@ -593,7 +611,7 @@ function frame() {
   treeUniforms.uSunC.value.copy(env.pal.sun).multiplyScalar(THREE.MathUtils.smoothstep(env.sunDir.y, -0.05, 0.1) * (1 - env.rain * 0.7));
   app.props?.update?.(env);
   for (const u of app.updaters) u(dt);
-  if (audio.started) audio.update(dt, env, audioContext());
+  if (audio.started) { audio.update(dt, env, audioContext()); app.places?.update(dt, who); }
 
   uiT -= dt;
   if (uiT <= 0) {
@@ -612,7 +630,7 @@ function frame() {
   }
   app.story.pre(dt); app.rig?.update(dt); app.story.late(dt);
   scene.updateMatrixWorld(); camera.updateMatrixWorld();
-  film.floor = app.player ? app.player.pos.y : 0;
+  film.floor = app.player ? app.player.pos.y : 0; film.blurK = 1 - 0.8 * (app.lighthouse?.towerW || 0) * app.cam.roomW;      // (walls an arm's length from the lens would smear)
   if (!window.__noRender) { scene.fog.density = 0.0002; app.lake.renderReflection(renderer, scene, camera); scene.fog.density = 1e-7; film.update(env, app.sky, app.lampLights, app.player?.pos); film.render(dt); }
   fpsAcc += rawDt; fpsN++; window.__frames = frameCount;
   if (fpsAcc > 1) {
@@ -647,7 +665,7 @@ function enterPlay() {
   app.cam.shotW = 1; app.cam.shot = null;
   const h = env.hour;
   const part = h < 5 || h >= 21 ? 'Night' : h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
-  setTimeout(() => app.activities.toast(resumed ? `Welcome back. ${env.seasonName}, day ${env.day + 1}.` : app.story.step === 1 ? 'Nao’s broken frame is in your bag. The lantern works still stand beyond the lake; the map (N) knows the way.' : `${part} in the valley. The treehouse is just behind you.`, app.story.step === 1 ? 7 : 5), 1800);
+  setTimeout(() => app.activities.toast(resumed ? `Welcome back. ${env.seasonName}, day ${env.day + 1}.` : app.story.step === 1 ? 'You have Nao’s broken frame with you. The old lantern works still stands beyond the lake: open the map (N), tap it, and the way will show.' : `${part} in the valley. The treehouse is just behind you.`, app.story.step === 1 ? 7 : 5), 1800);
   canvas.focus();
 }
 
@@ -676,6 +694,8 @@ if (params.has('cam')) {
 }
 // compile every shader now (rain, snow, lanterns, far forest…) so nothing hitches when it first appears
 async function prewarm() {
+  // (anything still on its way would bring its own shader later, in the middle of play)
+  await Promise.race([Promise.allSettled([app.hummers?.ready]), new Promise((r) => setTimeout(r, 6000))]);
   const hidden = [];
   scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
   // compile for the target the scene really draws into (the composer's linear buffer, tone-mapped later by the
@@ -704,6 +724,14 @@ async function prewarm() {
     let n = 0;
     for (const t of texs) { renderer.initTexture(t); if (++n % 6 === 0) await new Promise((r) => setTimeout(r, 0)); }
   } catch (e) { console.warn('texture upload', e); }
+  // and two real pictures, looking up at the sky: they bring in what a compile alone does not reach: the lens passes (blur, focus,
+  // print) and the shadow of every kind of caster, one of each let through wherever it stands
+  try {
+    app.tracks?.warm(); app.lake?.rip?.warm();
+    const kinds = new Set(), let_ = []; scene.traverse((o) => { if (!o.isMesh || !o.castShadow || !o.frustumCulled) return; for (const m of [].concat(o.material)) { const k = [o.isSkinnedMesh, o.isInstancedMesh, !!o.instanceColor, !!o.morphTargetInfluences, !!m.map, m.alphaTest > 0, !!m.alphaMap, m.shadowSide ?? m.side, o.customDepthMaterial?.uuid].join(); if (!kinds.has(k)) { kinds.add(k); let_.push(o); o.frustumCulled = false; } } });
+    const q = camera.quaternion.clone(), d = film.dof.amount, m = film.hasPrev; camera.updateMatrixWorld(); for (let i = 0; i < 2; i++) { camera.quaternion.setFromEuler(new THREE.Euler(1.2, 0.02 * i, 0)); camera.updateMatrixWorld(); film.dof.amount = 0.5; renderer.shadowMap.needsUpdate = true; film.render(0.016); await new Promise((r) => setTimeout(r, 0)); }
+    camera.quaternion.copy(q); camera.updateMatrixWorld(); film.dof.amount = d; film.hasPrev = m; for (const o of let_) o.frustumCulled = true;
+  } catch (e) { console.warn('warm pictures', e); }
   singlePassGlass();   // models that arrived since the build
   for (const o of hidden) o.visible = false;
 }

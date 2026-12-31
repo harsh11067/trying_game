@@ -91,7 +91,7 @@ export class Activities {
   }
   renderJournal() {
     const j = this.journal;
-    const parts = [], thread = this.app.story?.journalLine(); if (thread) parts.push(thread);
+    const parts = [];
     if (j.fish.length) parts.push(`<b>${j.fish.length}</b> fish${j.best ? ` · best ${j.best.name.toLowerCase()} ${j.best.size} cm` : ''}`);
     const fr = j.fruit || (j.peaches ? { peach: j.peaches } : {});
     const fruits = Object.entries(fr).filter(([, n]) => n > 0).map(([k, n]) => `<b>${n}</b> ${n > 1 ? (FRUIT_KINDS[k]?.plural || k) : (FRUIT_KINDS[k]?.name || k)}`);

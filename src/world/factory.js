@@ -1,20 +1,22 @@
 // The lantern works: a small Meiji-style brick mill with a sawtooth kawara roof, on the meadow where the east lake
-// trail leaves the lane, its back to the ponderosa stand and its door to the lane. Paper lanterns are made here:
-// a boiler and a steam engine drive a line shaft, which turns a paper press's gears and a conveyor of lanterns;
-// finished ones hang on drying racks along the north wall. The building and the machines were modelled in Unreal
-// (work/unreal/factory.py) with their occlusion baked there against the whole hall (public/textures/ao/SM_YF_*);
-// brick and concrete were rendered from Unreal material graphs (public/textures/factory/). The yard and workshop
-// clutter (woodpile, handcart, fire buckets, bamboo, coal, rain tub, lantern-maker's benches) is from Blender
-// (props_factory.glb). Pull the lever by the engine to start the machines.
+// trail leaves the lane, its back to the ponderosa stand and its door to the lane. Paper lanterns are made here, by steam:
+// the machines (src/world/millworks.js) all hang on one engine and run all day; the lever beside it stops them. The building,
+// boiler, racks, office and pipes were modelled in Unreal (work/unreal/factory.py) with their occlusion baked there
+// (public/textures/ao/SM_YF_*), and are aged in src/render/aged.js. The yard and workshop clutter (woodpile, handcart, fire
+// buckets, bamboo, coal, rain tub, lantern-maker's benches) is from Blender (props_factory.glb).
 import * as THREE from 'three';
 import { FACTORY } from './layout.js';
 import { damp, clamp } from '../core/noise.js';
+import { MillWorks, ENGINE_RATE } from './millworks.js';
+import { Kit, lathe, putPieces } from './life.js';
+import { age, LOOKS } from '../render/aged.js';
 
 const HX = 9, HZ = 6, WT = 0.35;                         // inside half sizes and wall thickness (m)
 const DOOR = { x0: -4.6, x1: -1.4, h: 3.6 };
-const LAMPS = [[-6, -4], [-6, 0], [-6, 4], [0, -4], [0, 0], [0, 4], [6, -4], [6, 0], [6, 4]];
-const INTERIOR = /^YF_(Floor|Boiler|Engine|Flywheel|Shaft|Hangers|Press|Gear[AB]|Cutter|Conveyor|Racks|Office|Hand[HM]|Lamps|Pipes|Stock)$/;
-const AO_PIECES = ['Floor', 'Walls', 'Roof', 'Boiler', 'Engine', 'Press', 'Cutter', 'Conveyor', 'Racks', 'Office', 'Stock', 'Pipes', 'Doors', 'Chimney', 'Entrance'];
+const LAMPS = [[-6, -3.9], [-3.6, 0.9], [-6.4, 4.7], [0, -3.9], [0.35, 0.75], [0.2, 4.75], [6, -3.9], [6.1, -0.2], [6.6, 4]];
+const GONE = /^YF_(Engine|Flywheel|Shaft|Hangers|Press|GearA|GearB|Cutter|Conveyor|Lamps)$/;      // the first machines, before the mill was rebuilt
+const INTERIOR = /^YF_(Floor|Boiler|Racks|Office|Hand[HM]|Pipes|Stock)$/;
+const AO_PIECES = ['Floor', 'Walls', 'Roof', 'Boiler', 'Racks', 'Office', 'Stock', 'Pipes', 'Doors', 'Chimney', 'Entrance'];
 // Blender props: [node, local x, local z, yaw, on the hall floor (else on the ground outside)]
 const PROPS = [
   ['woodpile', 2.6, -7.05, 0, false], ['coal', -4.4, -7.7, 0.4, false],
@@ -42,11 +44,11 @@ export class Factory {
     colliders.addCircle(FACTORY.x - 7, FACTORY.z - 7.3, 1.05, 'chimney');
     const fy0 = this.floorY - 1.3, fy1 = this.floorY + 6;
     for (const [lx, lz, hx, hz, tag] of [
-      [-5.42, -2.5, 2.1, 1.0, 'boiler'], [6.3, -2.5, 1.7, 0.72, 'engine'], [7.6, -1.45, 1.25, 0.25, 'flywheel'], [7.6, -0.7, 0.12, 0.7, 'belt'],
-      [-1.14, 0.57, 0.82, 0.68, 'press'], [-2.02, 0.7, 0.12, 0.8, 'belt'], [-6.45, 0.8, 0.85, 0.52, 'cutter'], [2.0, 1.6, 3.07, 0.43, 'conveyor'], [5.0, 0.85, 0.12, 0.8, 'belt'],
+      [-5.42, -2.5, 2.1, 1.0, 'boiler'], [6.35, -2.5, 2.15, 0.68, 'engine'], [7.68, -1.3, 1.1, 0.6, 'flywheel'], [6.2, -1.6, 0.42, 0.3, 'flywheel'], [7.75, 0.2, 0.22, 0.22, 'shaft'],
+      [-6.5, 0.9, 1.05, 0.72, 'stamps'], [-1.3, 1.55, 0.85, 1.2, 'beater'], [1.85, 1.65, 1.07, 1.1, 'calender'], [4.45, 1.6, 0.68, 0.32, 'winder'],
       [-4.5, -5.0, 3.8, 0.82, 'racks'], [7.28, 4.25, 1.74, 1.77, 'office'], [-6.5, 5.25, 0.85, 0.38, 'crates'], [3.8, -3.0, 0.35, 0.35, 'crate'],
       [-7.9, 3.8, 0.62, 0.72, 'barrels'], [1.15, 5.25, 0.62, 0.38, 'sacks'], [2.95, 5.0, 0.66, 0.46, 'paper'],
-      [1.4, -1.25, 0.82, 0.33, 'bench'], [3.4, -1.25, 0.82, 0.33, 'bench'],
+      [1.4, -1.25, 0.82, 0.33, 'bench'], [3.4, -1.25, 0.82, 0.33, 'bench'], [1.7, -5.75, 1.6, 0.25, 'boards'],
     ]) box(lx, lz, hx, hz, tag, fy0, fy1);
     // the hall floor and the steps down from the door (threshold, then four treads 28 cm apart)
     colliders.addSurface(FACTORY.x, FACTORY.z, HX, HZ, 0, () => this.floorY, 'factory');
@@ -67,14 +69,17 @@ export class Factory {
       door: W((DOOR.x0 + DOOR.x1) / 2, HZ + 1.2),
     };
     this.lampSpots = LAMPS.map(([x, z]) => Object.assign(W(x, z, 3.15), { indoor: 2.4 }));
-    this.fireSpot = Object.assign(W(-3.3, -2.5, 0.6), { indoor: 1.6, color: new THREE.Color('#ff7a2e'), fire: true });
+    // by day the light comes in at the windows, and off the pale floor
+    this.daySpots = [[1.6, 5.2, 2.3], [-8.2, -0.4, 2.4], [5.4, 0.6, 4.3], [-3, 4.6, 2.2]].map(([x, z, y]) => Object.assign(W(x, z, y), { indoor: 3.2, day: true, color: new THREE.Color('#ffe2b8') }));
+    this.fireSpot = Object.assign(W(-3.3, -2.5, 0.6), { indoor: 2.2, color: new THREE.Color('#ff7a2e'), fire: true });
     this.chimney = { pos: W(-7, -7.3, 15.6), smoking: false };
-    this.running = false; this.spin = 0; this.insideW = 0;
-    this.ang = { fly: 0, shaft: 0, gB: 0, gA: 0, belt: 0 };
+    this.running = true; this.spin = 1; this.insideW = 0;      // it is a working mill
     this.chugPhase = 0;
     this.orbit = true;   // inside, the camera keeps orbiting freely, just held within the walls (see CameraRig)
   }
 
+  // the six real lights: the boiler's fire, then what stands nearest, windows by day and lamps by night
+  spotsFor(focus, n, lamp) { const near = (a) => a.slice().sort((p, q) => p.distanceToSquared(focus) - q.distanceToSquared(focus)), d = lamp < 0.4 ? 2 : 0; return [this.fireSpot, ...near(this.lampSpots).slice(0, n - 1 - d), ...near(this.daySpots).slice(0, d)]; }
   local(p) { return [p.x - FACTORY.x, p.z - FACTORY.z]; }
   isInside(p) {
     const [lx, lz] = this.local(p);
@@ -144,6 +149,7 @@ export class Factory {
     };
     const g = gltf.scene, pieces = new Map(), nodes = {};
     this.interiorNodes = [];
+    { const out = []; g.traverse((o) => { if (GONE.test(o.name || '') || (o.isMesh && /PaintYellow/.test(o.material.name || ''))) out.push(o); }); for (const o of out) o.parent?.remove(o); }
     g.traverse((o) => {
       if (/^YF_/.test(o.name || '') && !nodes[o.name]) { nodes[o.name] = o; if (INTERIOR.test(o.name)) this.interiorNodes.push(o); }
       if (!o.isMesh) return;
@@ -160,7 +166,7 @@ export class Factory {
       }
       o.material = baseFor(o.material);
       const shell = /^(Walls|Roof|Chimney|Entrance|Doors)$/.test(piece || '');
-      o.castShadow = shell || piece === 'Boiler' || piece === 'Engine'; o.receiveShadow = true;
+      o.castShadow = shell || piece === 'Boiler'; o.receiveShadow = true;
     });
     const aoMaps = await Promise.all(AO_PIECES.map((k) => (pieces.has(k) ? tex(`${import.meta.env.BASE_URL}textures/ao/SM_YF_${k}.jpg`, { srgb: false, flip: false, channel: 1 }) : null)));
     AO_PIECES.forEach((k, i) => {
@@ -179,7 +185,6 @@ export class Factory {
     // the parts that turn, each about its own axle (glTF: x east, y up, z south)
     const spinner = (name, axis) => { const o = nodes[name]; return o ? { o, q0: o.quaternion.clone(), axis: new THREE.Vector3(...axis) } : null; };
     this.parts = {
-      fly: spinner('YF_Flywheel', [0, 0, 1]), shaft: spinner('YF_Shaft', [1, 0, 0]), gA: spinner('YF_GearA', [1, 0, 0]), gB: spinner('YF_GearB', [1, 0, 0]),
       hh: spinner('YF_HandH', [1, 0, 0]), hm: spinner('YF_HandM', [1, 0, 0]),
     };
     // the lever beside the engine (a simple iron handle with a red knob), and lanterns riding the conveyor
@@ -203,12 +208,9 @@ export class Factory {
         float fib = lh(floor(vec2(la * 60.0, vLan.y * 900.0))) * 0.5 + lh(floor(vec2(la * 17.0, vLan.y * 260.0))) * 0.5; diffuseColor.rgb *= (0.86 + 0.2 * fib) * (1.0 - 0.36 * hoop) * (1.0 - 0.16 * seam); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.013, 0.012), min(rim, 1.0));`)
         .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.indirectDiffuse += diffuseColor.rgb * (0.12 + 0.35 * smoothstep(0.1, 0.75, lv)) * (1.0 - min(rim, 1.0));');
     }; lm.customProgramCacheKey = () => 'conveyor-lantern';
-    this.convey = new THREE.InstancedMesh(lg, lm, 8);
-    const cols = [new THREE.Color('#c8402e'), new THREE.Color('#f2e2c2')];
-    for (let i = 0; i < 8; i++) this.convey.setColorAt(i, cols[i % 3 === 2 ? 1 : 0]);
-    this.convey.castShadow = true; this.convey.frustumCulled = false;
-    this.root.add(this.convey); this.interiorNodes.push(this.convey);
-    this.conveyOff = 0; this.placeConvey();
+    const works = new THREE.Group(); works.name = 'millworks'; this.root.add(works); this.interiorNodes.push(works); this.works = new MillWorks(works, lg, lm);
+    this.works.onThud = (i, x, z) => { this.thud = (this.thud || 0) + 1; if (this.ears) { const d = this.ears.distanceTo(this.toWorld(x, z, 0.6)); if (d < 30) this.audio?.fx?.('stamp', { vol: 0.34 * (1 - d / 30) ** 1.6, rate: 0.92 + i * 0.05, rev: this.insideW > 0.5 ? 0.3 : 0.12 }); } };
+    this.oilLamps(works); this.layFloor(pieces); this.mend(pieces, works);
     // the yard and workshop props
     if (props) {
       const src = {};
@@ -230,15 +232,40 @@ export class Factory {
     return g;
   }
 
-  placeConvey() {
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-    for (let i = 0; i < 8; i++) {
-      const u = ((i * 0.75 + this.conveyOff) % 6 + 6) % 6;
-      p.set(-0.95 + u, 0.92, 1.6);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 1.3);
-      m.compose(p, q, s); this.convey.setMatrixAt(i, m);
-    }
-    this.convey.instanceMatrix.needsUpdate = true;
+  // one floor of flagstones wall to wall (the first one was poured slabs with joints between), darkened where things stand on it
+  layFloor(pieces) {
+    const old = pieces.get('Floor') || []; let src = null; for (const o of old) { if (o.material.userData.key === 'Concrete1') src ||= o; o.parent?.remove(o); } if (!src) return;
+    const NX = 270, NZ = 180, d = new Uint8Array(NX * NZ), F = [[-5.42, -2.5, 2.05, 0.95], [6.4, -2.5, 2.05, 0.58], [7.75, -1.16, 0.21, 0.18], [7.75, 0.2, 0.21, 0.21], [-6.55, 1.05, 0.95, 0.33], [-7.5, 1.5, 0.05, 0.4], [-5.6, 1.5, 0.05, 0.4], [-1.1, 1.55, 0.56, 1.13], [1.18, 1.65, 0.05, 0.45], [2.62, 1.65, 0.05, 0.45], [1.3, 0.79, 0.06, 0.22], [2.5, 0.79, 0.06, 0.22], [1.3, 2.51, 0.06, 0.22], [2.5, 2.51, 0.06, 0.22], [4.5, 1.6, 0.6, 0.23],
+      [7.28, 4.25, 1.72, 1.75], [-7.0, 5.2, 0.32, 0.32], [-6.4, 5.2, 0.32, 0.32], [-5.6, 5.4, 0.27, 0.27], [3.8, -3.0, 0.32, 0.32], [-8.2, 4.2, 0.26, 0.26], [-8.2, 3.4, 0.26, 0.26], [-7.6, 3.8, 0.26, 0.26], [1.15, 5.25, 0.6, 0.3], [2.95, 5.0, 0.6, 0.55], [1.4, -1.25, 0.78, 0.28], [3.4, -1.25, 0.78, 0.28], [1.4, -0.58, 0.16, 0.16], [3.4, -0.58, 0.16, 0.16], [1.7, -5.66, 1.5, 0.1]];
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = -HX + (i + 0.5) / NX * 2 * HX, z = -HZ + (j + 0.5) / NZ * 2 * HZ; let k = 1 - 0.34 * Math.exp(-(HX - Math.abs(x)) / 0.35); k *= 1 - 0.34 * Math.exp(-(HZ - Math.abs(z)) / 0.35) * (z > 0 && x > DOOR.x0 && x < DOOR.x1 ? 0.2 : 1); for (const [cx, cz, hx, hz] of F) { const dx = Math.max(0, Math.abs(x - cx) - hx), dz = Math.max(0, Math.abs(z - cz) - hz), q = Math.hypot(dx, dz); if (q < 1.2) k *= 1 - (q ? 0.5 * Math.exp(-q / 0.16) + 0.14 * Math.exp(-q / 0.5) : 0.72); } d[j * NX + i] = Math.round(255 * k); }
+    const ao = new THREE.DataTexture(new Uint8Array(NX * NZ * 4).map((_, i) => (i % 4 === 3 ? 255 : d[i >> 2])), NX, NZ); ao.magFilter = ao.minFilter = THREE.LinearFilter; ao.channel = 1; ao.needsUpdate = true;
+    const g = new THREE.PlaneGeometry(2 * HX, 2 * HZ, 1, 1); g.rotateX(-Math.PI / 2); const P = g.attributes.position, uv1 = new Float32Array(8); for (let i = 0; i < 4; i++) { uv1[i * 2] = (P.getX(i) + HX) / (2 * HX); uv1[i * 2 + 1] = (P.getZ(i) + HZ) / (2 * HZ); } g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
+    const m = src.material.clone(); m.aoMap = ao; m.aoMapIntensity = 1; m.onBeforeCompile = src.material.onBeforeCompile; m.customProgramCacheKey = src.material.customProgramCacheKey; m.userData.key = 'Concrete1'; const o = new THREE.Mesh(g, m); o.receiveShadow = true; o.name = 'YF_Flags'; this.root.add(o); this.interiorNodes.push(o);
+  }
+  // steam radiators have no business in a mill of the 1880s: take them off the pipes, run the drops down through the floor, and
+  // stand drying boards against the wall instead, washi brushed out on them
+  mend(pieces, works) {
+    const v = new THREE.Vector3(); this.root.updateMatrixWorld(true); const inv = this.root.matrixWorld.clone().invert();
+    for (const o of pieces.get('Pipes') || []) { if (o.material.userData.key !== 'Iron') continue; const g = o.geometry, P = g.attributes.position, ix = g.index.array, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), out = []; for (let i = 0; i < ix.length; i += 3) { let y = 0, z = 0; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, ix[i + k]).applyMatrix4(M); y += v.y / 3; z += v.z / 3; } if (!(y > 1.1 && y < 2.98 && z < -5.5)) out.push(ix[i], ix[i + 1], ix[i + 2]); } g.setIndex(out); }
+    const k = new Kit(); for (const x of [-3, 1]) k.rod('Copper', [x, 0, -5.6], [x, 3.1, -5.6], 0.036).put('Iron', lathe([[0.036, 0], [0.09, 0], [0.09, 0.02], [0.05, 0.03], [0.036, 0.05]], 20), x, 0, -5.6); k.bake(works, (key) => { const m = new THREE.MeshStandardMaterial(); m.name = 'drop-' + key; m.userData.key = key; return age(m, LOOKS[key], { local: true, ceil: 5.2 }); }, { name: 'YF_drop' });
+    this.boardsAt = [[0.32, 0.17], [1.72, 0.15], [2.32, 0.19], [2.98, 0.16]];
+  }
+  dryingBoards(props, mat) { for (const [x, a] of this.boardsAt || []) { const g = putPieces(props, 'HP_Board', mat, this.works.root); g.position.set(x, 0.005, -5.98 + 1.95 * Math.sin(a) + 0.04); g.rotation.set(-a, 0, Math.sin(x * 9) * 0.02); } }
+
+  // tin-shaded oil lamps on long hooks, stirring a little in the draught of the belts
+  oilLamps(into) {
+    const k = new Kit(); k.rod('Iron', [0, 1.42, 0], [0, 0.36, 0], 0.005).put('Iron', new THREE.TorusGeometry(0.03, 0.005, 6, 16), 0, 0.33, 0).put('Tin', lathe([[0.03, 0.3], [0.045, 0.27], [0.2, 0.17], [0.205, 0.162], [0.2, 0.16], [0.043, 0.262], [0.03, 0.29]], 30), 0, 0, 0);
+    for (const s of [-1, 1]) k.rod('Iron', [s * 0.03, 0.27, 0], [s * 0.115, 0.05, 0], 0.004).rod('Iron', [s * 0.115, 0.05, 0], [s * 0.08, -0.13, 0], 0.004);
+    k.put('Brass', lathe([[0, -0.2], [0.05, -0.2], [0.075, -0.18], [0.09, -0.14], [0.08, -0.1], [0.035, -0.075], [0.035, -0.05], [0.045, -0.045], [0.04, -0.02], [0, -0.02]], 26), 0, 0, 0);
+    const g = new THREE.Group(), mat = (key) => { const m = new THREE.MeshStandardMaterial(); m.name = 'lamp-' + key; m.userData.key = key; const L = key === 'Tin' ? { ...LOOKS.EnamelIn, c: '#5b5a4e', flake: 0.36, s: 0.5 } : LOOKS[key]; if (key === 'Tin') m.side = THREE.DoubleSide; return age(m, L, { local: true, soot: 0, damp: 0, runs: 0, dust: 0 }); };
+    k.bake(g, mat); const gl = new THREE.Mesh(lathe([[0.028, -0.02], [0.044, 0.03], [0.042, 0.06], [0.026, 0.12], [0.022, 0.2]], 20), this.glassMat), fl = new THREE.Mesh(lathe([[0, -0.012], [0.009, 0.0], [0.012, 0.014], [0.007, 0.034], [0, 0.055]], 12), this.bulbMat); g.add(fl, gl);
+    this.lampParts = g.children.slice().map((c) => { const m = new THREE.InstancedMesh(c.geometry, c.material, LAMPS.length); m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false; m.name = 'YF_lamp'; into.add(m); return m; });
+    this.swayLamps(0);
+  }
+  swayLamps(t) {
+    const m = this._m ||= new THREE.Matrix4(), q = this._q ||= new THREE.Quaternion(), e = this._e ||= new THREE.Euler(), p = this._p ||= new THREE.Vector3(), one = this._o ||= new THREE.Vector3(1.25, 1.25, 1.25), H = 1.75;
+    LAMPS.forEach(([x, z], i) => { const a = (Math.sin(t * 1.31 + i * 2.1) * 0.6 + Math.sin(t * 0.83 + i)) * 0.011, b = Math.cos(t * 1.17 + i * 1.7) * 0.01; q.setFromEuler(e.set(b, i, a)); p.set(0, -H, 0).applyQuaternion(q); m.compose(p.set(x + p.x, 3.15 + H + p.y, z + p.z), q, one); for (const l of this.lampParts) l.setMatrixAt(i, m); });
+    for (const l of this.lampParts) l.instanceMatrix.needsUpdate = true;
   }
 
   toggle() { this.running = !this.running; return this.running; }
@@ -246,36 +273,32 @@ export class Factory {
   update(env, dt, focus, camPos, audio) {
     if (!this.model) return;
     const near = camPos ? camPos.distanceTo(this.root.position) : 0;
-    const show = near < 85;
+    const show = near < 85; this.nearW = clamp((42 - near) / 14, 0, 1);
     for (const o of this.interiorNodes) o.visible = show;
     this.insideW = damp(this.insideW, focus && this.isInside(focus) ? 1 : 0, 3, dt);
     const lamp = env.lampFactor;
     this.bulbMat.color.setRGB(1, 0.84, 0.6).multiplyScalar(0.3 + lamp * 1.1);
     if (this.litMat) this.litMat.emissiveIntensity = lamp * 2.6;
     this.glassMat.emissiveIntensity = lamp * 0.55;
-    // the machines: spin up slowly when the lever goes down, run down slower still when it comes up
+    // the machines: they gather way slowly when the lever goes down, and run down slower still when it comes up
     this.spin = damp(this.spin, this.running ? 1 : 0, this.running ? 0.55 : 0.3, dt);
-    const s = this.spin, a = this.ang;
-    const wFly = 2.3 * s;                       // flywheel rad/s
-    a.fly += wFly * dt; a.shaft += wFly * (122 / 40) * dt; a.gB += wFly * (122 / 40) * (26 / 28) * dt; a.gA = -a.gB * (28 / 46);
+    const s = this.spin, t = env.elapsed; this.ears = focus; this.audio = audio;
+    if (show && this.works) { this.works.pose(Math.min(dt, 0.05), ENGINE_RATE * (s < 0.004 ? 0 : s), t); this.swayLamps(t); }
     const P = this.parts, q = new THREE.Quaternion();
     const turn = (pt, ang) => { if (pt) pt.o.quaternion.copy(pt.q0).multiply(q.setFromAxisAngle(pt.axis, ang)); };
-    turn(P.fly, -a.fly); turn(P.shaft, a.shaft); turn(P.gB, a.gB); turn(P.gA, a.gA);
     // the wall clock keeps the valley's time
     const h = env.hour;
     turn(P.hh, ((h % 12) / 12) * Math.PI * 2); turn(P.hm, (h % 1) * Math.PI * 2);
-    if (s > 0.002) { this.conveyOff += 0.33 * s * dt; this.placeConvey(); }
     this.leverArm.rotation.x = damp(this.leverArm.rotation.x, this.running ? 0.45 : -0.45, 6, dt);
     // the boiler's fire breathes; brighter with the draught when the engine runs
-    const t = env.elapsed, f = 0.82 + 0.12 * Math.sin(t * 2.3) + 0.08 * Math.sin(t * 7.1 + 1.3);
+    const f = 0.82 + 0.12 * Math.sin(t * 2.3) + 0.08 * Math.sin(t * 7.1 + 1.3);
     this.fireMat.color.setRGB(1.0, 0.42, 0.12).multiplyScalar((0.55 + 0.9 * s) * f);
     this.fireFlicker = f * (0.6 + 0.6 * s); this.fireSpot.flick = this.fireFlicker;
     this.chimney.smoking = s > 0.25;
-    // the exhaust beat: two chuffs a turn of the flywheel, heard near the hall
-    if (audio && s > 0.15 && focus) {
-      const d = focus.distanceTo(this.toWorld(6.3, -2.5));
-      const ph = Math.floor(a.fly / Math.PI);
-      if (ph !== this.chugPhase && d < 35) audio.fx?.('chug', { vol: 0.22 * s * (1 - d / 35), rate: 0.75 + 0.35 * s, rev: this.insideW > 0.5 ? 0.35 : 0.1 });
+    // the exhaust beat: two chuffs a turn, heard near the hall
+    if (audio && s > 0.15 && focus && show) {
+      const d = focus.distanceTo(this._eng ||= this.toWorld(6.3, -2.5)), ph = Math.floor(this.works.th / Math.PI);
+      if (ph !== this.chugPhase && d < 35) audio.fx?.('chug', { vol: 0.17 * s * (1 - d / 35), rate: 0.75 + 0.35 * s, rev: this.insideW > 0.5 ? 0.35 : 0.1 });
       this.chugPhase = ph;
     }
   }

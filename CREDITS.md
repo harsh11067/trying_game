@@ -12,7 +12,7 @@ an entry there and here whenever a new asset goes in.
 | Painted horse (rigged) | **Not yet confirmed** | **Unknown** | From a Sketchfab download. The archive did not include the author's name or licence. See open questions |
 | Deer & Stag (animated) | Quaternius | CC0 | From the Ultimate Animated Animals pack |
 | Cowboy (player character) | cowboy.zip you supplied ("Perso", made in Blender, French texture names), author unknown | unconfirmed | No rig in the original: a Mixamo-style skeleton, region-gated skin weights and 1–2K textures were added in Blender. The procedural gait drives it through `src/actors/retarget.js` |
-| Cowboy motions (20 clips) | Adobe Mixamo: its auto-rig of the cowboy plus 20 animations, which you downloaded as FBX | Mixamo terms of use (royalty-free in projects; the raw files may not be redistributed on their own) | `work/build_motions.mjs` turns them into `public/models/cowboy_anim.glb`; `src/actors/rig.js` blends them over the procedural gait |
+| Cowboy motions (22 clips) | Adobe Mixamo: its auto-rig of the cowboy plus 22 animations, which you downloaded as FBX | Mixamo terms of use (royalty-free in projects; the raw files may not be redistributed on their own) | `work/build_motions.mjs` turns them into `public/models/cowboy_anim.glb`; `src/actors/rig.js` blends them over the procedural gait |
 | Black bear (animated) | Sketchfab upload "Bear Animated (cel shading)", author unknown | unconfirmed | Converted to glTF with its walk/run/idle clips, decimated and given 1K textures in Blender |
 | Hummingbird (flying) | Sketchfab upload "Flying hummingbird", author unknown | unconfirmed | Converted and decimated in Blender; hovers at the blossom and orchard trees in spring and summer |
 | Old barn (photo scan) | Sketchfab upload "The free cars barn", author unknown | unconfirmed | Decimated from about 1M to 7.6k triangles with 2K textures in Blender |
@@ -83,6 +83,8 @@ simplified and packed by `work/khata_pack.mjs`, ground surfaces by `work/ground_
 | Charlotte Baglioni & Jenelle van Heerden | Old Wooden Floor 02 |
 | Dario Barresi & Rico Cilliers | Rock Face 03 |
 | Rob Tuytel | Brown Planks 03, Coast Sand 01, Forest Ground 01, Rough Wood, White Plaster Rough 01 |
+
+**Worn surfaces** (`public/textures/aged/`, packed by `work/aged_textures.py`, used by `src/render/aged.js`): [factory_brick](https://polyhaven.com/a/factory_brick), [rusty_metal_04](https://polyhaven.com/a/rusty_metal_04), [metal_plate_02](https://polyhaven.com/a/metal_plate_02), [monastery_stone_floor](https://polyhaven.com/a/monastery_stone_floor), [wood_table_worn](https://polyhaven.com/a/wood_table_worn), [rough_wood](https://polyhaven.com/a/rough_wood), [white_plaster_rough_02](https://polyhaven.com/a/white_plaster_rough_02), [japanese_stone_wall](https://polyhaven.com/a/japanese_stone_wall), [roof_slates_02](https://polyhaven.com/a/roof_slates_02), [wood_peeling_paint_weathered](https://polyhaven.com/a/wood_peeling_paint_weathered). By Amal Kumar, Charlotte Baglioni, Dario Barresi, Dimitrios Savva, Rico Cilliers and Rob Tuytel.
 
 ## Land survey
 

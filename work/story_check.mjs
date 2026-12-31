@@ -21,6 +21,7 @@ await page.keyboard.press('Escape'); await step(60, '!a.cinema.on'); say('Escape
 say('the frame is in his bag, not his hand', await get('!a.story.lanterns.broken.visible && !a.rig.reach'));
 // the works
 const B = await get('(() => { const F = a.factory.spots, q = F.benches[0].approach, l = F.lever; return { q: [q.x, q.z], l: [l.x, l.z] }; })()');
+say('the mill is at work when he comes', await get('a.factory.running')); await put(...B.l); await step(3); await act('Stop the machines'); await step(3);
 await put(...B.q); await step(3); say('a bench offers the mending', (await prompts()).includes('Mend the lantern frame'), await prompts()); await act('Mend the lantern'); await step(3); say('not while the hall is cold', await get('a.story.step === 1 && !a.activities.active'));
 await put(...B.l); await step(3); await act('Start the machines'); await step(30); say('the engine is running', await get('a.factory.running')); await put(...B.q); await step(3); await act('Mend the lantern'); await step(10); say('he sits down to it, the frame on the bench', await get('!!a.activities.active && a.story.lanterns.broken.visible'));
 const m = await step(600, 'a.story.step === 2'); say('the lantern is mended', await get('a.story.step === 2'), { seconds: Math.round(m * 0.05) }); await step(20); await page.keyboard.press('e'); await step(80); say('and he gets up with it', await get('!a.activities.active && a.story.lanterns.mended.visible && !!a.rig.reach'));

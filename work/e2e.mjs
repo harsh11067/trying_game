@@ -54,7 +54,7 @@ try {
   await page.waitForTimeout(2500);
   await page.keyboard.press('Escape'); await until('Esc stands up (crouchToStand)', () => !window.__app.activities.active);
   await page.waitForTimeout(800);
-  await page.keyboard.press(' '); await until('Space jumps', () => window.__app.rig?.playing === 'jump');
+  await page.keyboard.press(' '); await until('Space jumps', () => !!window.__app.player.air);
   await until('jump ends, unlocked', () => !window.__app.player.locked && !window.__app.activities.active);
   // the treehouse room: E beside the bed tucks him in and W gets him up; E at the chair sits, E stands
   await page.click('#btn-home'); await until('Home button → inside the treehouse', () => window.__app.treehouse.isInside(window.__app.player.pos) && window.__app.treehouse.insideW > 0.9);
@@ -89,7 +89,9 @@ try {
   await page.keyboard.press('e'); await until('E → dives and swims', () => window.__app.player.swimming === true, null);
   // the lantern works: the lever, then a lantern at the bench
   await goTo('a.factory.spots.lever.clone()'); await page.waitForTimeout(600);
-  await promptIs('Start the machines');
+  await promptIs('Stop the machines');       // (the works are running when he comes)
+  await page.keyboard.press('e'); await until('E → machines stop', () => window.__app.factory.spin < 0.3);
+  await page.waitForTimeout(600); await promptIs('Start the machines');
   await page.keyboard.press('e'); await until('E → machines run', () => window.__app.factory.spin > 0.3);
   await goTo('a.factory.spots.benches[0].approach.clone()'); await page.waitForTimeout(600);
   await promptIs('Make a paper lantern');
@@ -107,7 +109,7 @@ try {
   await goTo('a.trail.spots.scope.stand.clone()'); await page.waitForTimeout(600);
   await promptIs('Look through the scope');
   await page.keyboard.press('e'); await until('E → scope view', () => window.__app.activities.active?.kind === 'scope');
-  await page.waitForTimeout(1500);
+  await page.waitForTimeout(5000);      // (it minds the keys only after a second of the valley's own time, and this browser is slow)
   await page.keyboard.press('Escape'); await until('Esc → steps back', () => !window.__app.activities.active && !window.__app.cam.shot);
   await goTo('a.trail.fire.pos.clone().add(new a.player.pos.constructor(1.7, 0, 0)).setY(a.terrain.height(a.trail.fire.pos.x + 1.7, a.trail.fire.pos.z))'); await page.waitForTimeout(600);
   await promptIs('Light the campfire');
