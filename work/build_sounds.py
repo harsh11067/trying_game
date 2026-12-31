@@ -122,9 +122,18 @@ def bed_lap(): x = load('548274', 38, 21, 4); w, y = x[:, 0], x[:, 1]; return ev
 def bed_stream(): return tame(even(hp(load('ID 2713', 243, 38), 180, 2), 0.7), 14)
 def bed_high(): return even(lp(hp(load('ID 3203', 85, 26), 130, 2), 7000), 0.9, 1.8)
 
+# the second lot: fires, the works' boiler, a mill wheel, wading, a clear brook, a music box's worth of somebody's diary
+def bed_fire(): return tame(even(hp(load('730704', 20, 46), 70, 2), 0.7), 16)
+def bed_hearth(): return tame(even(hp(load('ID 2857', 1, 42), 90, 2), 0.6), 24)
+def bed_boiler(): return even(hp(load('460789', 150, 46), 45, 2), 0.8)
+def bed_mill(): return even(hp(load('ID 2768', 30, 46), 60, 2), 0.7)
+def bed_wade(): return even(hp(load('553159', 9.5, 27), 180, 2), 0.95, 1.2)
+def bed_brook(): return tame(even(hp(load('ID 2713', 96, 34), 420, 2), 0.8), 10)      # (501730 and 647284 are not used: their licence is non-commercial)
+
 BEDS = {  # name: (maker, loudness LUFS, kbit/s, fold s)
     'pines': (bed_pines, -24, 72, 4), 'open': (bed_open, -24, 72, 4), 'howl': (bed_howl, -24, 72, 4), 'foliage': (bed_foliage, -24, 72, 3), 'dawn': (bed_dawn, -24, 88, 2.5), 'day': (bed_day, -24, 80, 3),
     'meadow': (bed_meadow, -24, 80, 2.5), 'crickets': (bed_crickets, -24, 80, 3), 'rain': (bed_rain, -24, 88, 3), 'sea': (bed_sea, -22, 80, 4), 'lap': (bed_lap, -24, 72, 3), 'stream': (bed_stream, -24, 80, 3), 'high': (bed_high, -26, 64, 3),
+    'fire': (bed_fire, -24, 72, 3), 'hearth': (bed_hearth, -26, 72, 3), 'boiler': (bed_boiler, -24, 56, 3), 'mill': (bed_mill, -24, 72, 3), 'wade': (bed_wade, -24, 72, 2), 'brook': (bed_brook, -24, 72, 3),
 }
 
 
@@ -151,10 +160,19 @@ def shot_thunder():
     for (p, s, t), f in near + [(q, 1100) for q in far]: x = clean(lp(hp(load(p, s, t), 32, 2), f, 2), floor=12, amount=10); out.append(cut(x, 0, len(x) / SR - 0.02, 0.25, 4.0))
     return out
 
+def shot_snow(): return steps('ID 2890', 0, 45, 14, 160, 10, gap=0.6, thr=7, length=0.55, tail=15, rise=9, least=0.34)
+def shot_moo2(): x = clean(hp(load('513558', 0, 10.3, 1), 90, 3), floor=20, amount=18); return [cut(x, 1.75, 4.85, 0.08, 0.35), cut(x, 6.95, 9.7, 0.05, 0.4)]
+def shot_train(): x = hp(load('125211', 44.5, 44), 45, 2); return [cut(x, 0, 43.5, 1.2, 8)]
+
 SHOTS = {  # name: (maker, loudness of the loudest 60 ms, kbit/s)
     'grass': (shot_grass, -17, 56), 'leaves': (shot_leaves, -17, 56), 'gravel': (shot_gravel, -16, 56), 'dirt': (shot_dirt, -16, 56), 'wood': (shot_wood, -15, 56), 'mud': (shot_mud, -16, 56), 'stone': (shot_stone, -16, 56),
     'clop': (shot_clop, -15, 56), 'hoof': (shot_hoof, -15, 48), 'stones': (shot_stones, -17, 56), 'owl': (shot_owl, -16, 48), 'moo': (shot_moo, -16, 48), 'creak': (shot_creak, -17, 56), 'thunder': (shot_thunder, -13, 64),
+    'snow': (shot_snow, -17, 56), 'moo2': (shot_moo2, -15, 48), 'train': (shot_train, -14, 56),
 }
+
+
+def tune():      # one piece out of the fifty minutes, for the music box by the bed: a small instrument in a small wooden case
+    x = load('763521', 14 * 60 + 14, 4 * 60 + 40); x = lp(hp(x, 140, 2), 9000, 1); n = int(SR * 2); e = env(x, 200); k = np.nonzero(e > e.max() * 0.02)[0]; x = x[max(0, k[0] - n // 4):k[-1]]; x[:n // 4] *= np.linspace(0, 1, n // 4)[:, None]; x[-3 * n:] *= np.linspace(1, 0, 3 * n)[:, None] ** 2; return x * un(-22 - lufs(x))
 
 
 def write(name, x, kbps):
@@ -177,6 +195,7 @@ def main():
         L = even_shots(fn(), loud); g = np.zeros((int(SR * 0.09), L[0].shape[1])); at = []; parts = [g]; t = len(g)
         for y in L: at.append([round(t / SR, 4), round(len(y) / SR, 4)]); parts += [y, g]; t += len(y) + len(g)
         s = write(k, np.vstack(parts), kb); total += s; M['shots'][k] = at; print(f'shots {k:9s} {len(L):2d} x {np.mean([d for _, d in at]):.2f}s  {s//1024} KB', flush=True)
+    if not only or 'diary' in only: x = tune(); s = write('diary', x, 64); total += s; print(f'tune  diary     {len(x)/SR:.0f}s  peak {np.abs(x).max():.2f}  {s//1024} KB', flush=True)
     M['beds'] = {k: M['beds'][k] for k in BEDS if k in M['beds']}; M['shots'] = {k: M['shots'][k] for k in SHOTS if k in M['shots']}
     json.dump(M, open(J, 'w'), separators=(',', ':')); print(f'{total/1e6:.2f} MB written')
 

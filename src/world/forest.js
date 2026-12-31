@@ -96,7 +96,7 @@ export class Forest {
       const sec = Math.floor(((Math.atan2(x - PLAY_CENTER.x, z - PLAY_CENTER.z) + Math.PI) / (Math.PI * 2)) * FAR_SECTORS) % FAR_SECTORS; add(id, x, y, z, w, h, far && { sec });
       this.treeSpots.push({ x, z, h, far, kind: id });
       const r = Math.hypot(x - PLAY_CENTER.x, z - PLAY_CENTER.z);
-      if (!far && r < 420) { const c = colliders.addCircle(x, z, 0.018 * w + 0.14, 'tree'); c.h = h; c.w = w; c.broad = BROAD.has(id); }
+      if (!far && r < 430) this.stand(colliders, id, x, z, w, h);
     };
     // near forest: jittered grid
     const S = 7.2;
@@ -145,7 +145,7 @@ export class Forest {
     for (let i = 0; i < 1500; i++) {
       const a = hash(i, 1, 11) * Math.PI * 2, rr = 50 + hash(i, 2, 11) * 390, x = PLAY_CENTER.x + Math.cos(a) * rr, z = PLAY_CENTER.z + Math.sin(a) * rr, d = forestDensity(x, z);
       if (d < 0.12 || terrain.pathDistAt(x, z) < 2.6 || blocked(x, z) || lakeDist(x, z) < 1.12) continue;
-      const r = hash(x, z, 12), id = d > 0.85 ? 'fir' : r < 0.45 ? 'hazel' : r < 0.85 ? 'thicket' : 'fir', h = id === 'fir' ? 1.2 + 2.6 * r : id === 'hazel' ? 2.2 + 1.8 * hash(x, z, 13) : 1.1 + 1.3 * hash(x, z, 13); add(id, x, terrain.height(x, z) + 0.12, z, h * (0.95 + 0.3 * hash(x, z, 14)), h, null, 0.08);
+      const r = hash(x, z, 12), id = d > 0.85 ? 'fir' : r < 0.45 ? 'hazel' : r < 0.85 ? 'thicket' : 'fir', h = id === 'fir' ? 1.2 + 2.6 * r : id === 'hazel' ? 2.2 + 1.8 * hash(x, z, 13) : 1.1 + 1.3 * hash(x, z, 13); add(id, x, terrain.height(x, z) + 0.12, z, h * (0.95 + 0.3 * hash(x, z, 14)), h, null, 0.08); this.stand(colliders, id, x, z, h, h);
     }
 
     this.chunks = [];
@@ -196,13 +196,26 @@ export class Forest {
     });
   }
 
-  update(env, camera) {
+  // What a tree is to someone walking into it: a trunk he cannot pass (a fir's is wrapped in dead limbs and close boughs, so
+  // it is held off further out), and round it the boughs that hang at his height, which he has to push his way through.
+  stand(colliders, id, x, z, w, h) {
+    const fir = id.startsWith('fir'), bush = id === 'hazel' || id === 'thicket', small = fir && h < 6;
+    const r = bush ? (id === 'hazel' ? 0.2 : 0.27) * w : small ? 0.15 * w + 0.1 : fir ? Math.min(1.5, 0.075 * w + 0.2) : (id === 'oak' ? 0.034 : id === 'beech' ? 0.025 : 0.016) * w + 0.12;
+    const c = colliders.addCircle(x, z, r, bush ? 'bush' : 'tree'); c.h = h; c.w = w; c.broad = BROAD.has(id); c.trunk = bush || small ? r : 0.018 * w + 0.14;
+    const b = bush ? r + 0.45 : small ? 0.27 * w : id === 'fir' ? Math.min(3.6, 0.2 * w) : id === 'firOld' ? Math.min(3.0, 0.17 * w) : id === 'willow' ? 0.46 * w : 0;
+    if (b > r + 0.2) colliders.addBrush(x, z, b, id === 'willow' ? 'willow' : bush ? 'leaf' : 'fir', id === 'willow' ? 0.2 * w : 0);
+  }
+
+  // somebody has walked into this one: it shakes, and is still again after a second or two
+  bump(x, z, k) { const b = lodU.uBump.value; if (Math.hypot(b.x - x, b.y - z) > 0.5) b.set(x, z, 0, 0); b.z = Math.max(b.z, 0.035 * k); }
+  update(env, camera, at = null) {      // at: somewhere else to draw finely (what the telescope is on)
     this.uniforms.uTime.value = env.elapsed;
     this.uniforms.uWind.value = env.wind;
+    { const b = lodU.uBump.value; if (b.z > 0.0005) { b.w += (env.elapsed - (this.bumpT ?? env.elapsed)) * 9.5; b.z *= Math.exp(-Math.max(0, env.elapsed - (this.bumpT ?? env.elapsed)) * 1.7); } this.bumpT = env.elapsed; }
     this.uniforms.uSnow.value = env.snowCover;
     this.uniforms.uPine.value.copy(env.seasonCols.pine).multiplyScalar(2.2); this.uniforms.uPine.value.b *= 0.62; this.uniforms.uPine.value.r *= 1.15;
     this.woods.update(env);
-    const cx = camera.position.x, cz = camera.position.z, R = this.cardDist * 0.52, R2 = (R + 7.5) ** 2; lodU.uLodR.value = this.lodR = R;
+    const cx = at ? at.x : camera.position.x, cz = at ? at.z : camera.position.z; lodU.uLodC.value.set(cx, cz, at ? 1 : 0); const R = this.cardDist * 0.52, R2 = (R + 7.5) ** 2; lodU.uLodR.value = this.lodR = R;
     camera.updateMatrixWorld(); this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const n = this.count.fill(0), sp = this.sp;
     for (const c of this.chunks) {

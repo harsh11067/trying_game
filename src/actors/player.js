@@ -59,10 +59,10 @@ export class CameraRig {
       if (d > o.w * 0.3 + 0.4) continue;
       const f = (y - this.terrain.height(o.x, o.z)) / o.h;
       if (f < 0 || f > 1.05) continue;
-      if (o.broad) { const r = f < 0.24 ? o.r + 0.25 : 0.26 * o.w * Math.sin(Math.PI * Math.min(1, 0.18 + (f - 0.24) * 1.02)) + 0.35; if (d < r) return true; continue; }
+      if (o.broad) { const r = f < 0.24 ? o.trunk + 0.25 : 0.26 * o.w * Math.sin(Math.PI * Math.min(1, 0.18 + (f - 0.24) * 1.02)) + 0.35; if (d < r) return true; continue; }
       // drooping lower branches reach ~0.1 below the crown base
       const fc = Math.max(f, CROWN_BASE);
-      const r = f < CROWN_BASE - 0.11 ? o.r + 0.25 : (0.27 * Math.pow(Math.max(0, 1 - ((fc - CROWN_BASE) / (0.9 - CROWN_BASE)) * 0.93), 1.1) + 0.015) * o.w + 0.4;
+      const r = f < CROWN_BASE - 0.11 ? o.trunk + 0.25 : (0.27 * Math.pow(Math.max(0, 1 - ((fc - CROWN_BASE) / (0.9 - CROWN_BASE)) * 0.93), 1.1) + 0.015) * o.w + 0.4;
       if (d < r) return true;
     }
     return false;
@@ -215,6 +215,14 @@ export class Player {
         if (rig.time > T * 0.93 || off > 0.9 || (running && rig.time > T * 0.55)) { rig.endTurn(); w.phase = (Math.floor(w.phase / (Math.PI * 2)) + 0.81) * Math.PI * 2; this.lastPhaseStep = Math.floor(w.phase / Math.PI); this.vel.set(Math.sin(this.yaw), Math.cos(this.yaw)).multiplyScalar(len > 0 ? 1.3 : 0.6); }
         else { tx = tz = 0; this.vel.set(0, 0); }
       }
+      // on a winding stair the steps lead (Lighthouse.guide)
+      const g = !this.air && (tx || tz) && this.steer?.(this.pos, tx, tz, len > 0 ? `${ix.toFixed(1)},${iz.toFixed(1)}` : 'auto', this.yaw);
+      if (g) { const s = Math.min(Math.hypot(tx, tz), running ? 3.1 : 1.9); tx = g[0] * s; tz = g[1] * s; this.yaw = dampAngle(this.yaw, Math.atan2(tx, tz), 9, dt); }
+      // boughs at his height, a willow's curtain, ferns: he pushes through, slower, and they brush over him
+      const br = this.surface || this.air || this.inWater ? null : this.colliders.brushAt(this.pos.x, this.pos.z), bk = br?.k || 0;
+      this.brush = damp(this.brush || 0, bk, 6, dt);
+      if (this.brush > 0.02) { const s = 1 - (running ? 0.5 : 0.34) * this.brush; tx *= s; tz *= s; }
+      if (br && bk > 0.12) { this.brushKind = br.kind; const sp = this.vel.length(); this.brushD = (this.brushD ?? 0.5) + sp * dt; if (sp > 0.35 && this.brushD > (br.kind === 'fern' ? 0.7 : 0.85)) { this.brushD = 0; this.onBrush?.(br.kind, bk, sp, this.pos, br.o); } }
       const k = this.onIce && !sh0(this) ? (len > 0 || this.auto ? 1.7 : 0.9) : len > 0 || this.auto ? 7 : 9;      // ice: slow to get going, slower to stop
       this.vel.x = damp(this.vel.x, tx, k, dt);
       this.vel.y = damp(this.vel.y, tz, k, dt);
@@ -266,6 +274,7 @@ export class Player {
         if (this.walkable(np.x, z0)) np.z = z0; else if (this.walkable(x0, np.z)) np.x = x0; else np.set(x0, this.pos.y, z0);
       }
       // the island's limit: you can swim out a little way from any shore, no further
+      this.guard?.(this.pos, np);
       const lim = playLimit(np.x, np.z);
       if (lim) { np.x = lim[0]; np.z = lim[1]; if (this.swimming && !this.limitT) { this.limitT = 6; this.onLimit?.(); } }
       this.pos.x = np.x; this.pos.z = np.z;

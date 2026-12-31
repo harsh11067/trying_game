@@ -112,7 +112,7 @@ await page.evaluate(() => {
       ['lighthouse', 'hill trailhead', L.route.spots.trailhead], ['lighthouse', 'terrace (summit)', L.route.spots.summit],
       ['lighthouse', 'ladder foot (watch room)', S.ladderFoot], ['lighthouse', 'watch desk', S.watchDesk.approach], ['lighthouse', 'lantern (beside the hatch)', S.lanternExit],
       ['lighthouse', 'gallery telescope', L.telescope.stand], ['lighthouse', 'gallery, island side', S.island.stand], ['lighthouse', 'gallery, sea side', S.sea.stand],
-      ['lighthouse', 'stove', S.rocker.approach], ['lighthouse', 'desk', S.desk.approach], ['lighthouse', 'telescope', S.scope.stand],
+      ['lighthouse', 'stove', S.rocker.approach], ['lighthouse', 'desk', S.desk.approach],
       ['lighthouse', 'bench', S.bench.approach], ['lighthouse', 'fog bell', S.bell],
       ['coast', 'cove boat', a.shore.spots.boat.approach], ['cedars', 'great cedar', cw.stand], ['cedars', 'rest', cw.rest.approach],
       ...(K ? [['grandma', 'supper table', K.table.approach], ['grandma', 'settle', K.settle.approach], ['grandma', 'terrace bench', K.bench.approach], ['grandma', 'spinning wheel', K.wheel], ['grandma', 'stove', K.stove], ['grandma', 'bed', K.bed.side]] : []),

@@ -2,6 +2,7 @@
 // clockwork at the top of the tower, washing and a halyard in the wind. All are one-shots from the bank, placed and faded by
 // distance from the camera; nothing runs when he is far away. Also says what is underfoot in a building, for his steps.
 import * as THREE from 'three';
+import { SpotBed } from './recordings.js';
 import { coastDist, forestDensity, CEDAR_WOOD, FACTORY, FACTORY_YARD } from '../world/layout.js';
 
 const inYard = (x, z) => { const a = x - FACTORY.x, b = z - FACTORY.z, Y = FACTORY_YARD; return a > Y.x0 && a < Y.x1 && b > Y.z0 && b < Y.z1; };
@@ -13,7 +14,7 @@ export class Places {
     this.app = app; this.audio = audio; this.src = []; this.v = V(); this.r = V(); this.n = 0; const L = app.lighthouse, K = app.khata, T = app.treehouse, F = app.factory;
     // { at, r: how far it carries, every: [seconds between], fx, vol, rate, on() 0..1, room: heard only by those inside }
     const add = (o) => { o.t = rnd(0, o.every ? o.every[1] : 1); this.src.push(o); };
-    const fire = (at, on, vol = 0.1) => add({ at, r: 7, every: [0.45, 1.5], fx: 'crackle', vol, rate: [0.85, 1.2], on, rev: 0.12 }), kettle = (at, on, vol = 0.05) => add({ at, r: 4.5, every: [1.1, 1.35], fx: 'simmer', vol, rate: [0.94, 1.06], on });
+    const fire = (at, on, vol = 0.06) => add({ at, r: 7, every: [0.9, 3.2], fx: 'crackle', vol, rate: [0.85, 1.2], on, rev: 0.12 }), kettle = (at, on, vol = 0.05) => add({ at, r: 4.5, every: [1.1, 1.35], fx: 'simmer', vol, rate: [0.94, 1.06], on });
     if (T?.interior) { const w = (x, y, z) => T.interior.localToWorld(V().set(x, y, z)); fire(w(0.2, 0.45, 0.9), () => T.insideW); kettle(w(0.24, 0.75, 0.85), () => T.insideW); add({ at: w(0, 2.7, 1.5), r: 7, every: [14, 34], fx: 'creak', vol: 0.05, rate: [0.7, 1], on: () => T.insideW * (0.3 + app.env.wind), rev: 0.15 }); }
     if (K?.inner) { fire(K.toWorld(-1.6, 0.7, -1.2), () => K.insideW); kettle(K.toWorld(-1.2, 1.1, -1.12), () => K.insideW, 0.06); }
     if (L?.model) {
@@ -28,12 +29,20 @@ export class Places {
     if (app.life) app.life.onTick = (at, s) => this.at(s > 0 ? 'tick' : 'tock', at, 6.5, 0.07, 1, 0.1);
     this.who = app.player.pos;
   }
+  // the long sounds: a wheel turning, water in a flume, fires, the boiler under the works
+  long() {
+    const a = this.audio, f = this.app, N = f.finds, T = f.treehouse, K = f.khata, F = f.factory, L = f.lighthouse, tr = f.trail, bed = (n, of, o) => { of = of.filter(Boolean); if (of.length) new SpotBed(a, n, of, o).cam = () => f.camera; };
+    if (N?.wheelAt) { bed('mill', [{ at: N.wheelAt, on: () => Math.min(1, N.w / 0.95) }], { r: 52, vol: 0.62 }); bed('brook', [{ at: N.source, on: () => 0.9 }, { at: N.mouth, on: () => 0.4 + 0.6 * (N.flow ?? 1) }], { r: 24, vol: 0.5 }); }
+    const w = T?.interior && T.interior.localToWorld(V().set(0.2, 0.45, 0.9)); bed('hearth', [w && { at: w, on: () => T.insideW }, K?.inner && { at: K.toWorld(-1.6, 0.7, -1.2), on: () => K.insideW }, L?.model && { at: L.W(-2.8, 1.0, -4.8), on: () => (L.isDark(this.who) ? L.insideW : 0) }], { r: 9, vol: 0.5, inside: true });
+    if (tr?.fire) bed('fire', [{ at: tr.fire.pos, on: () => (tr.fire.lit ? 1 : 0) }], { r: 26, vol: 0.62 });
+    if (F?.works) bed('boiler', [{ at: F.toWorld(-3.4, -2.5, 0.9), on: () => 0.25 + 0.75 * F.insideW }], { r: 26, vol: 0.6, rev: 0.1 });
+  }
   at(fx, p, r, vol, rate = 1, rev = 0) {
     const cam = this.app.camera, d = cam.position.distanceTo(p); if (d > r) return 0; this.v.subVectors(p, cam.position).normalize(); this.r.set(1, 0, 0).applyQuaternion(cam.quaternion);
     const v = vol * (1 - d / r) ** 1.4; this.n++; this.audio.fx(fx, { vol: v, rate, pan: this.v.dot(this.r) * Math.min(1, d / 2) * 0.8, rev }); return v;
   }
   update(dt, who) {
-    this.who = who || this.app.player.pos; const a = this.audio, f = this.app; if (!a.started || a.muted) return; const cam = f.camera.position;
+    this.who = who || this.app.player.pos; const a = this.audio, f = this.app; if (!a.started || a.muted) return; if (!this.laid) { this.laid = true; this.long(); } const cam = f.camera.position;
     const shaft = f.lighthouse?.inShaft?.(this.who), hall = f.factory?.insideW > 0.5; a.roomRev = shaft ? 0.45 : hall ? 0.22 : 0.02; a.roomSmall = shaft || hall ? 0.1 : 0.5 * Math.max(f.treehouse?.insideW || 0, f.khata?.insideW || 0, f.lighthouse?.insideW || 0);
     // timber complains when the wind leans on it: the house in the tree at each strong gust, more of it the harder it blows
     if (f.treehouse?.interior && (this.creakT = (this.creakT ?? 4) - dt) < 0 && a.gust > 0.42) { const T = f.treehouse, at = this.v2 || (this.v2 = V()); at.copy(T.doorPos); at.y += rnd(-3, 3); at.x += rnd(-3, 3); at.z += rnd(-4, 1); this.at('creak', at, 15, 0.1 + 0.16 * a.gust, rnd(0.82, 1.08), 0.12); this.creakT = rnd(3, 13) / (0.4 + a.gust); }

@@ -15,12 +15,21 @@ export class Colliders {
     this.cell = cell;
     this.map = new Map();
     this.surfaces = [];
+    this.brush = new Map();
   }
   key(i, j) { return i * 73856093 ^ j * 19349663; }
   addCircle(x, z, r, tag = null, minY = -1e9, maxY = 1e9) {
     const c = { type: 'c', x, z, r, tag, minY, maxY };
     this.insert(c, x - r, z - r, x + r, z + r);
     return c;
+  }
+  // boughs, ferns, a willow's curtain: not a wall, but he has to push through it (r0: clear inside, near a willow's trunk)
+  addBrush(x, z, r, kind, r0 = 0) { const o = { x, z, r, kind, r0 }; const m = this.map; this.map = this.brush; this.insert(o, x - r, z - r, x + r, z + r); this.map = m; return o; }
+  // how deep in the greenery is this? { k: 0..1, kind, o } or null
+  brushAt(x, z) {
+    let best = null, k = 0; const c = this.cell, L = this.brush.get(this.key(Math.floor(x / c), Math.floor(z / c))); if (!L) return null;
+    for (const o of L) { const d = Math.hypot(x - o.x, z - o.z); if (d > o.r || d < o.r0) continue; const q = Math.min(1, (o.r - d) / (o.r * 0.35)); if (q > k) { k = q; best = o; } }
+    return best && { k, kind: best.kind, o: best };
   }
   remove(c) { for (const l of this.map.values()) { const i = l.indexOf(c); if (i >= 0) l.splice(i, 1); } }
   // oriented box: centre, half sizes, yaw

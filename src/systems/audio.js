@@ -15,7 +15,7 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v)), rnd = (a, b) => a + Math.ran
 // a step on each kind of ground: which recording, how loud, how bright when he walks (running is brighter), how fast it is played
 const STEP = {
   grass: ['grass', 0.95, 3000], leaves: ['leaves', 0.85, 4600], dirt: ['dirt', 0.78, 3600], sand: ['dirt', 0.8, 1500, 0.86], gravel: ['gravel', 0.8, 5200], mud: ['mud', 0.85, 3400], stone: ['stone', 0.72, 4200], wood: ['wood', 0.62, 2600],
-  needles: ['grass', 0.95, 1300, 0.8],
+  needles: ['grass', 0.95, 1300, 0.8], snow: ['snow', 0.92, 5200],
 };
 const MADE = { snow: 0.72, iron: 0.42, wool: 0.3, water: 0.4, stone: 0.5, wood: 0.7, dirt: 0.8, grass: 0.8 };      // and the ones made in code, to sit beside them
 // recordings beside the made sounds of the same name: how much to take off or put on so that callers need not care which one plays
@@ -89,6 +89,8 @@ export class Audio {
     this.nightBeds = null;     // frogs / crickets, added once the bank has them
     // ---- and the recorded ones, each sent for when the mix first wants it
     this.beds = {}; for (const n of ['pines', 'open', 'howl', 'foliage', 'dawn', 'day', 'meadow', 'crickets', 'rain', 'sea', 'lap', 'high']) this.beds[n] = new Bed(ctx, this.rec, n, this.outBus, n === 'dawn' || n === 'day' ? [this.reverbIn, 0.12] : null, /^(pines|open|foliage|high)$/.test(n) ? 4000 : 0);
+    this.placed = [];      // and those that belong to one spot (places.js): the mill wheel, a fire, the boiler
+    this.beds.wade = new Bed(ctx, this.rec, 'wade', this.outBus);
     this.beds.roof = new Bed(ctx, this.rec, 'rain', this.roof); this.spring = new Bed(ctx, this.rec, 'stream', this.outBus);
 
     this.music = new Music(this);
@@ -131,7 +133,7 @@ export class Audio {
     const t = this.ctx.currentTime, s = this.settings;
     this.master.gain.setTargetAtTime(this.muted ? 0 : s.master, t, 0.25);
     this.ambBus.gain.setTargetAtTime(s.ambience * (this.ducked ? 0.6 : this.filming ? 0.7 : 1), t, 0.4);
-    this.musicBus.gain.setTargetAtTime(this.ducked ? 0 : s.music * 0.76, t, 0.6);
+    this.musicBus.gain.setTargetAtTime(this.ducked || this.boxOn ? 0 : s.music * 0.76, t, 0.6);
     if (this.music) this.music.tempo = s.tempo;
   }
   set(key, v) { this.settings[key] = v; this.applyLevels(); }
@@ -179,7 +181,7 @@ export class Audio {
   rustle(v = 1) { this.fx('rustle', { vol: 0.45 * v, rate: 0.9 + Math.random() * 0.2 }); }
   door() { this.fx('door', { vol: 0.35, rev: 0.15 }); }
   chime() { this.music?.chime(); }
-  moo(pan = 0, vol = 0.05) { if (!this.muted) this.fx('moo', { vol: Math.min(0.8, vol * 6), pan, rev: 0.35, rate: 0.92 + Math.random() * 0.16, bus: this.outBus }); }
+  moo(pan = 0, vol = 0.05) { if (!this.muted) this.fx(vol > 0.045 ? 'moo2' : 'moo', { vol: Math.min(0.8, vol * 6), pan, rev: 0.35, rate: 0.92 + Math.random() * 0.16, bus: this.outBus }); }
   hoof(kind, vol, pan, heavy = 1) { const t = this.rec.take(kind); if (t) this.play(t.buf, { ...t, vol, pan, rate: rnd(0.93, 1.07) / heavy, bus: this.outBus }); else this.fx('dirt', { vol: vol * 0.8, rate: 0.72 / heavy, pan }); }
   reel(on) {
     if (!this.ctx) return;
@@ -233,9 +235,24 @@ export class Audio {
     const h = env.snowCover < 0.35 ? clamp01((env.rain - 0.5) * 2.4) : 0; if (!h) { this.nextBolt = rnd(10, 30); if (env.rain < 0.1) this.rec.forget('thunder'); return; }
     this.rec.shot('thunder', 24000); if ((this.nextBolt -= step * h) > 0) return; this.nextBolt = rnd(24, 80); this.bolt(1.3 + 6 * Math.random());
   }
+  // some still nights a train pulls out, far away over the water, and is gone. Not often
+  nightTrain(step, env, ctx) {
+    const ok = env.nightFactor > 0.8 && env.rain < 0.1 && env.wind < 0.9 && (ctx.indoor || 0) < 0.5; if (this.trainT === undefined) this.trainT = rnd(70, 200); if (!ok) return; if ((this.trainT -= step) > 0) return; const t = this.rec.take('train'); if (!t) { this.trainT = 4; return; }
+    this.trainT = rnd(420, 900); this.train(t);
+  }
+  train(t = this.rec.take('train')) { return t && this.play(t.buf, { ...t, vol: 0.085, lp: 720, rate: 0.9, pan: Math.random() < 0.5 ? -0.55 : 0.55, rev: 0.5, bus: this.outBus }); }
+  // the music box by the bed: a long tune, so it is streamed and not unpacked; the valley's own music waits for it to end
+  musicBox(on) {
+    if (!this.ctx) return false; const E = this.boxEl; if (!on) { if (E) { const g = this.boxG.gain, t = this.ctx.currentTime; g.setTargetAtTime(0, t, 0.5); setTimeout(() => E.pause(), 1800); } this.boxOn = false; this.applyLevels(); return false; }
+    if (!E) { const e = this.boxEl = new window.Audio(`${import.meta.env.BASE_URL}sounds/diary.ogg`); e.preload = 'auto'; const s = this.ctx.createMediaElementSource(e), hp = this.ctx.createBiquadFilter(), g = this.boxG = this.ctx.createGain(), f = this.boxF = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 260; f.type = 'lowpass'; f.frequency.value = 7000; g.gain.value = 0; s.connect(hp).connect(g).connect(f).connect(this.ambBus); const r = this.ctx.createGain(); r.gain.value = 0.35; f.connect(r).connect(this.roomIn); e.addEventListener('ended', () => { this.boxOn = false; this.applyLevels(); this.fx('tick', { vol: 0.1 }); }); }
+    this.boxEl.currentTime = 0; this.boxEl.play().catch(() => { this.boxOn = false; this.applyLevels(); }); this.boxOn = true; this.applyLevels(); return true;
+  }
   bolt(km) {
     const pan = rnd(-0.6, 0.6); this.onFlash?.(clamp01(1.7 / km), pan); const t = this.rec.take('thunder'); if (!t || this.muted) return null; const near = 1.3 / km;
-    return this.play(t.buf, { ...t, vol: 0.95 * near ** 0.75, lp: 260 + 5200 * near ** 1.5, rate: rnd(0.9, 1.05), pan, rev: 0.2, bus: this.outBus, when: this.ctx.currentTime + Math.min(16, km / 0.343) });
+    // (some of the recordings wait a second or two before the clap: begin at the clap)
+    const d = t.buf.getChannelData(0), sr = t.buf.sampleRate, a = Math.floor((t.from || 0) * sr), n = Math.min(d.length - a, 4 * sr); let pk = 0, i = 0; for (let k = 0; k < n; k += 7) pk = Math.max(pk, Math.abs(d[a + k])); while (i < n && Math.abs(d[a + i]) < pk * 0.12) i++;
+    const lead = Math.max(0, i / sr - 0.05);
+    return this.play(t.buf, { from: (t.from || 0) + lead, len: t.len ? t.len - lead : 0, vol: 0.95 * near ** 0.75, lp: 260 + 5200 * near ** 1.5, rate: rnd(0.9, 1.05), pan, rev: 0.2, bus: this.outBus, when: this.ctx.currentTime + Math.min(16, km / 0.343) });
   }
 
   // ctx: where the ear is (main.js audioContext), or a function that finds out
@@ -286,6 +303,11 @@ export class Audio {
     B.day.set((light - am) * song * leafy * (1 - 0.8 * ramp(18, 20, h)) * (0.8 * env.springW + 0.5 * env.summerW + 0.5 * env.autumnW) * 0.22, slow, 0);
     B.meadow.set(light * song * (1 - 0.75 * tree) * (1 - alt) * ramp(8, 11, h) * (1 - ramp(17.5, 19.5, h)) * (env.summerW + 0.25 * env.springW) * 0.15, slow, 0);
     B.crickets.set(night * warm0 * dry0 * inl * (1 - alt) * (0.7 * env.summerW + env.autumnW + 0.12 * env.springW) * (1 - 0.45 * cedar) * 0.13, slow, 0);
+    // the water round his legs, as fast as he goes
+    B.wade.set(ctx.wade ? 0.5 * Math.min(1.2, ctx.wade / 1.6) : 0, 0.22, 0);
+    for (const b of this.placed) b.mix(step, this); this.nightTrain(step, env, ctx);
+    // the music box: small and near by the bed, dull through the wall, gone across the meadow (where the valley takes up its own music again)
+    if (this.boxOn && ctx.box) { const [d, inn] = ctx.box, t = this.ctx.currentTime; this.boxG.gain.setTargetAtTime(0.75 / (1 + (d / (inn > 0.5 ? 3.2 : 1.6)) ** 2), t, 0.35); this.boxF.frequency.setTargetAtTime(inn > 0.5 ? 9000 : 1500, t, 0.3); if (d > 45) this.musicBox(false); }
     for (const k in B) B[k].tick(step); const heard = clamp01((B.dawn.on ? B.dawn.want : 0) * 6 + (B.day.on ? B.day.want : 0) * 8);
     // the bamboo spout by the great cedar
     const sp = ctx.spring; this.spring.set(sp ? (Math.max(0, 1 - sp.d / 26) ** 2.2) * 0.42 * (snow > 0.8 ? 0.5 : 1) : 0, q, sp ? sp.pan * Math.min(1, sp.d / 3) * 0.7 : 0); this.spring.tick(step);

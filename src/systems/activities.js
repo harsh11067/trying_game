@@ -4,6 +4,9 @@ import * as THREE from 'three';
 import { damp, dampAngle, clamp } from '../core/noise.js';
 import { WATER_LEVEL, BLOSSOM_TREES } from '../world/layout.js';
 import { FRUIT_KINDS } from '../world/orchard.js';
+import { sit, ladder, tower } from './settle.js';
+import { swing } from './swing.js';
+import { telescope } from './glass.js';
 
 const V = THREE.Vector3;
 
@@ -110,9 +113,19 @@ export class Activities {
     const near = (q, r, dy = 1.6) => Math.hypot(q.x - p.x, q.z - p.z) < r && Math.abs(q.y - p.y) < dy;
     // treehouse limb (from the deck)
     if (near(treehouse.branchApproach, 1.8)) out.push({ text: 'Sit on the branch', d: 0, go: () => this.sit({ seat: treehouse.branchSeat, facing: treehouse.branchFacing, from: treehouse.branchApproach, perches: treehouse.perches, mode: 'dangle', shot: treehouse.branchShot }) });
+    { const Q = treehouse.spots, O = treehouse.outside;
+      if (O && near(Q.nestLadder.foot, 0.9, 0.8)) out.push({ text: 'Climb to the lookout', d: 0, go: () => ladder(this, Q.nestLadder, true, () => this.toast('Up among the branches, with a rail of woven withies round you.', 3.5)) });
+      if (O && near(Q.nest.from, 1.3, 0.7)) { out.push({ text: 'Climb down', d: 0.2, go: () => ladder(this, Q.nestLadder, false) }); out.push({ text: 'Sit in the lookout', d: 0, go: () => this.sit({ seat: Q.nest.seat, facing: Q.nest.facing, from: Q.nest.from, mode: 'sit', relax: true, recline: 0.2, shot: Q.nest.shot, label: 'high in the branches' }) }); }
+      if (O && !O.sw.ridden && near(Q.swing.at, 1.5, 1.4)) out.push({ text: 'Sit on the swing', d: 0, go: () => swing(this) });
+      if (O && (near(Q.hoist, 1.1, 0.8) || near(Q.basketLow, 1.7, 2))) { const down = O.dropTo > 3; out.push({ text: down ? 'Haul the basket up' : 'Let the basket down', d: 0.1, go: () => this.hoist(down) }); }
+    }
     if (near(treehouse.benchSeat, 1.6)) out.push({ text: 'Rest on the bench', d: 0.1, go: () => this.sit({ seat: treehouse.benchSeat, facing: treehouse.yaw, from: p.clone(), mode: 'sit', relax: true, shot: treehouse.benchShot }) });
     // at the treehouse door from the deck: step inside
     if (near(treehouse.doorPos, 1.4) && !treehouse.isInside(p)) out.push({ text: 'Go inside', d: 0.05, go: () => this.goHome() });
+    { const M = this.app.treehouse.musicBox, Q = this.app.finds?.spots, F = this.app.finds, au = this.app.audio;
+      if (M && treehouse.isInside(p) && near(M.stand, 0.62, 0.6)) out.push({ text: au?.boxOn ? 'Shut the music box' : 'Wind the music box', d: -0.05, go: () => { const on = au?.musicBox(!au.boxOn); if (on) { for (let i = 0; i < 5; i++) setTimeout(() => au.fx('tick', { vol: 0.12, rate: 1.7 }), i * 90); this.toast('A small tune, a little worn, out of a box on the nightstand.', 4); } } });
+      if (Q?.sluice && near(Q.sluice.at, 1.3, 1.6)) out.push({ text: F.open ? 'Shut the sluice' : 'Open the sluice', d: 0.05, go: () => { const on = F.sluice(); this.app.player.yaw = Q.sluice.yaw; au?.fx('creak', { vol: 0.16, rate: 0.8 }); this.toast(on ? 'Water runs down the bamboo again; the wheel thinks about it, and turns.' : 'The flume runs dry. The wheel goes round once more, and stops.', 4); } });
+      if (Q?.well && near(Q.well.at, 1.1, 1.2)) out.push({ text: 'Draw water', d: 0.05, go: () => this.draw(Q.well, F) }); }
     // inside the little house: the bed, the chair at the table, the armchair (nearest one wins)
     const S = treehouse.spots;
     if (S) {
@@ -176,6 +189,9 @@ export class Activities {
         this.toast('Inside the tower. Seventy-one iron steps wind up to the watch room, and a ladder goes on into the lantern.', 5);
       }
       if (!inShaft && !lh.inLantern(p) && !lh.onGallery(p)) this.towerHinted = false;
+      // all the way up, or all the way down, by himself
+      if (near(L.yardOut, 2.4, 1) || near(L.yardIn, 0.8, 0.6) || near(L.stairFoot, 0.75, 0.9)) out.push({ text: 'Climb to the gallery', d: 0.25, go: () => tower(this, true) });
+      if (lh.onGallery(p) || lh.inLantern(p) || near(L.landing, 0.7, 0.4)) out.push({ text: 'Go down to the yard', d: 0.3, go: () => tower(this, false) });
       if (near(L.ladderFoot, 1.1, 0.5)) out.push({ text: 'Climb the ladder to the lantern', d: 0, go: () => this.ladder(true) });
       if (lh.inLantern(p) && near(L.hatchTop, 1.15, 0.6)) out.push({ text: 'Climb down the ladder', d: 0.05, go: () => this.ladder(false) });
       if (near(L.watchDesk.approach, 1.3, 0.5)) out.push({ text: 'Write up the watch', d: 0.2, go: () => this.sit({ ...L.watchDesk, from: L.watchDesk.approach, mode: 'sit', label: 'keeping the watch', toast: this.logEntry() }) });
@@ -190,7 +206,6 @@ export class Activities {
       }
       if (near(L.rocker.approach, 0.9, 1)) out.push({ text: 'Sit by the stove', d: 0.1, go: () => this.sit({ ...L.rocker, from: L.rocker.approach, mode: 'sit', relax: true, label: 'rocking by the stove', toast: 'The stove ticks and glows. The rocker creaks. Outside, the sea.' }) });
       if (near(L.desk.approach, 0.9, 1)) out.push({ text: 'Write in the logbook', d: 0.1, go: () => this.sit({ ...L.desk, from: L.desk.approach, mode: 'sit', label: 'writing up the log', toast: this.logEntry() }) });
-      if (near(L.scope.stand, 0.9, 1)) out.push({ text: 'Look through the telescope', d: 0.05, go: () => this.lookout({ ...L.scope, label: 'at the telescope', toast: 'Through the window glass: the sea, and far out a smudge of smoke on the horizon. There’s a bigger glass up on the gallery.' }) });
       if (near(L.bench.approach, 1.0, 1)) out.push({ text: 'Sit on the bench', d: 0.1, go: () => this.sit({ ...L.bench, from: L.bench.approach, mode: 'sit', relax: true, label: 'looking out over the island', toast: 'The whole island below you: the woods, the lake, the smoke from the cabins.' }) });
       if (near(L.bell, 1.3, 1.2)) out.push({ text: 'Ring the fog bell', d: 0.15, go: () => { this.app.audio?.bellToll?.(); this.toast('The bell’s note rolls out over the water and comes back off the cliffs.', 3.5); } });
     }
@@ -216,7 +231,7 @@ export class Activities {
     }
     // the cove: the old boat drawn up on the sand
     const cb = this.app.shore?.spots?.boat;
-    if (cb && near(cb.approach, 1.4, 1.5)) out.push({ text: 'Sit on the boat', d: 0.1, go: () => this.sit({ ...cb, mode: 'sit', relax: true, label: 'watching the sea',
+    if (cb && near(cb.approach, 1.4, 1.5)) out.push({ text: 'Sit on the boat', d: 0.1, go: () => this.sit({ ...cb, mode: 'sit', relax: true, plain: true, label: 'watching the sea',
       toast: 'The swell comes in long and slow, folds over, and runs hissing up the sand. Gulls hang on the wind above the point.' }) });
     // the cattle barn: straw to sleep in, for whoever is caught out by the rain or the dark
     const bn = this.app.barn; if (bn && near(bn.bed.bedSide, 1.15, 1)) out.push({ text: env.hour > 19.5 || env.hour < 5 ? 'Sleep in the straw' : 'Nap in the straw until morning', d: 0.1, go: () => this.sleep(bn.bed) });
@@ -227,7 +242,7 @@ export class Activities {
     if (cw) {
       if (near(cw.stand, 3.2, 2.5)) out.push({ text: 'Look up at the great cedar', d: 0.1, go: () => this.lookout({ stand: cw.stand, facing: Math.atan2(cw.lookUp.look.x - cw.stand.x, cw.lookUp.look.z - cw.stand.z), shot: cw.lookUp,
         label: 'looking up', exitText: 'Walk on', toast: 'Up and up: the trunk goes on past the rope and the streamers, past the dead limbs, into a roof of green fifty metres overhead. It was old before the lighthouse was built.' }) });
-      if (near(cw.rest.approach, 1.6, 1.5)) out.push({ text: 'Rest against the old cedar', d: 0.15, go: () => this.sit({ ...cw.rest, mode: 'sit', relax: true, label: 'resting among the roots',
+      if (near(cw.rest.approach, 1.6, 1.5)) out.push({ text: 'Rest against the old cedar', d: 0.15, go: () => this.sit({ ...cw.rest, mode: 'sit', relax: true, plain: true, label: 'resting among the roots',
         toast: 'Moss under your hands, the bark warm where the sun reaches it. High up, the wind moves through the crowns; down here it is still.' }) });
     }
     // orchard & blossom trees
@@ -246,73 +261,7 @@ export class Activities {
   }
 
   // ---------------------------------------------------------------- activities
-  sit(o) {
-    const { player, birds, cam } = this.app;
-    const w = player.w;
-    player.locked = true;
-    const start = player.pos.clone(), startYaw = player.yaw;
-    const seatRoot = o.seat.clone(); seatRoot.y -= 0.42;
-    // move the root slightly back so the hips rest on the seat
-    seatRoot.x -= Math.sin(o.facing) * 0.08; seatRoot.z -= Math.cos(o.facing) * 0.08;
-    let t = 0, phase = 'in';
-    if (o.shot) cam.setShot(o.shot);
-    if (o.perches && birds) birds.setSeat(o.perches);
-    let birdCheck = 0, benchClip = false;
-    const landed = new Set();
-    this.active = {
-      resting: true, relax: o.relax,
-      label: o.label || (o.relax ? 'time drifts by…' : 'watching the birds'),
-      update: (dt, input) => {
-        t += dt;
-        if (phase === 'in') {
-          const k = Math.min(1, t / 1.1), e = k * k * (3 - 2 * k);
-          player.pos.lerpVectors(start, seatRoot, e);
-          player.pos.y = THREE.MathUtils.lerp(start.y, seatRoot.y, e) + Math.sin(e * Math.PI) * (o.mode === 'dangle' ? 0.5 : 0.1);
-          player.yaw = dampAngle(player.yaw, o.facing, 8, dt);
-          w.setMode(o.mode); w.speed = 0;
-          if (k >= 1) phase = 'sit';
-        } else if (phase === 'sit') {
-          player.pos.copy(seatRoot); player.yaw = o.facing;
-          if (o.relax) this.app.env.timeScale = 26;
-          // on the bench: leaned back, hands behind his head, legs crossed (anchored to the seat)
-          if (o.relax && !benchClip && t > 1.6 && this.app.rig?.has('sitPose')) { benchClip = true; this.app.rig.play('sitPose', { fade: 1.4 }); }
-          // gaze at the nearest robin if one is close, else drift across the view
-          let gy, gp;
-          if (birds) {
-            let best = null, bd = 9;
-            for (const r of birds.robins) { const d = r.holder.position.distanceTo(player.pos); if (d < bd) { bd = d; best = r; } }
-            if (best) {
-              const v = best.holder.position.clone().sub(player.pos);
-              gy = Math.atan2(v.x, v.z) - o.facing; gy = Math.atan2(Math.sin(gy), Math.cos(gy));
-              gy = clamp(gy, -1.1, 1.1); gp = clamp(Math.atan2(v.y - 1, Math.hypot(v.x, v.z)), -0.5, 0.6);
-            }
-            birdCheck -= dt;
-            if (birdCheck <= 0 && o.perches) {
-              birdCheck = 0.5;
-              for (const r of birds.robins) if (r.state === 'perch' && birds.focusSeat?.includes(r.perch) && !landed.has(r)) {
-                landed.add(r); this.journal.birds++; this.renderJournal();
-                this.toast(this.journal.birds === 1 ? 'A robin lands beside you.' : 'Another robin comes to sit with you.');
-              }
-            }
-          }
-          this.gaze = { gazeYaw: gy, gazePitch: gp };
-          if (o.after && !o.after.done && t > o.after.t) { o.after.done = true; o.after.fn(); }
-          const leave = input.hit('e') || input.hit('escape') || ['w', 'a', 's', 'd'].some((k) => input.down(k));
-          if (leave && t > 1.2) { phase = 'out'; t = 0; this.app.env.timeScale = 1; cam.clearShot(); birds?.setSeat(null); if (benchClip) this.app.rig.stop(0.6); }
-        } else if (phase === 'out') {
-          const k = Math.min(1, t / 0.9), e = k * k * (3 - 2 * k);
-          const back = o.from || start;
-          player.pos.lerpVectors(seatRoot, back, e);
-          player.pos.y = THREE.MathUtils.lerp(seatRoot.y, back.y, e) + Math.sin(e * Math.PI) * 0.3;
-          if (k > 0.3) w.setMode('idle');
-          if (k >= 1) { player.locked = false; this.gaze = null; this.active = null; }
-        }
-      },
-      exitText: 'Stand up',
-    };
-    if (o.toast) this.toast(o.toast, 3.5);
-    else if (o.relax) this.toast('You sit and let the evening drift by.', 3);
-  }
+  sit(o) { sit(this, o); }
 
   shake(treeObj, orchardTree) {
     const { player, orchard, particles, audio, env } = this.app;
@@ -863,79 +812,13 @@ export class Activities {
   // the iron ladder between the watch room and the lantern: a quick fade, and he comes up through the hatch (or
   // down it onto the landing)
   ladder(up) {
-    const { player, cam, lighthouse: lh, rig } = this.app;
-    const L = lh.spots, fade = this.ui.fade;
-    player.locked = true; player.w.speed = 0; player.w.setMode('idle');
-    fade.style.transitionDuration = '0.4s'; fade.classList.add('on');
-    this.active = { kind: 'travel', resting: true, update: () => {} };
-    this.app.audio?.step?.('wood', 1.2);
-    setTimeout(() => {
-      const to = up ? L.lanternExit : L.ladderFoot, yaw = up ? L.lanternYaw : L.ladderFootYaw;
-      player.pos.copy(to); player.yaw = yaw; player.vel.set(0, 0); player.vy = 0;
-      cam.target.set(to.x, to.y + 1.55, to.z); cam.yaw = yaw + Math.PI;
-      if (up && rig?.has?.('crouchToStand')) rig.play('crouchToStand', { fade: 0.12, onEnd: () => rig.stop(0.4) });
-      setTimeout(() => {
-        fade.classList.remove('on');
-        setTimeout(() => { fade.style.transitionDuration = ''; }, 600);
-        player.locked = false; this.active = null; this.showPrompt(null);
-        const night = this.app.env.lampFactor > 0.3;
-        this.toast(up ? (night ? 'Up through the hatch into the lantern. The great lens turns round the lamp, throwing its beams out to sea. The door to the gallery is on the landward side.'
-          : 'Up through the hatch into the lantern: the brass and glass of the great lens, and the sea all round. The door out to the gallery is on the landward side.')
-          : 'Down the ladder into the watch room.', 5);
-      }, up ? 420 : 300);
-    }, 450);
+    const L = this.app.lighthouse.spots, night = this.app.env.lampFactor > 0.3;
+    ladder(this, L.ladder, up, () => this.toast(up ? (night ? 'Up through the hatch into the lantern. The great lens turns round the lamp, throwing its beams out to sea. The door to the gallery is on the landward side.'
+      : 'Up through the hatch into the lantern: the brass and glass of the great lens, and the sea all round. The door out to the gallery is on the landward side.') : 'Down the ladder into the watch room.', 5));
   }
   // the brass glass on the gallery: the view narrows to the eyepiece and swings onto the nearest ship, following
   // her as she goes; A and D (or the arrow keys) look for another, the wheel zooms, E steps back
-  telescope() {
-    const { player, cam, lighthouse: lh, ships, env } = this.app;
-    const T = lh.telescope, list = ships?.inView(T.pivot) || [];
-    player.locked = true; player.w.speed = 0; player.w.setMode('idle');
-    let idx = 0, t = 0, fov = 5.5, cool = 0;
-    const night = () => env.lampFactor > 0.35;
-    const shot = { pos: T.eye.clone(), look: new THREE.Vector3(), fov };
-    const aimAt = new THREE.Vector3(), tmp = new THREE.Vector3();
-    const sel = () => list[idx];
-    const tell = () => { const s = sel(); this.toast(s ? ships.describe(s, T.pivot, night()) : 'Only the sea, all the way to the haze. No sails today.', 6); };
-    const seaward = lh.W ? lh.W(T.model[0] * 9, T.model[1] + 0.5, (T.model[2] - 3.2) * 9 + 3.2) : T.pivot.clone();
-    if (sel()) ships.aim(sel(), aimAt); else aimAt.copy(seaward);
-    shot.look.copy(aimAt);
-    cam.setShot(shot);
-    const vig = this.scopeVignette || (this.scopeVignette = (() => {
-      const d = document.createElement('div');
-      d.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;transition:opacity 0.9s ease;background:radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0, rgba(0,0,0,0) 36vmin, rgba(8,6,4,0.7) 38.5vmin, #050403 41vmin)';
-      document.body.appendChild(d); return d;
-    })());
-    setTimeout(() => { if (this.active?.kind === 'telescope') vig.style.opacity = '1'; }, 700);
-    tell();
-    const end = () => {
-      vig.style.opacity = '0';
-      cam.clearShot(); player.locked = false; this.active = null; this.showPrompt(null);
-      if (T.obj) { T.obj.rotation.set(0, T.yaw0, 0); T.obj.visible = true; }
-    };
-    this.active = {
-      kind: 'telescope', resting: true, label: 'at the telescope', exitText: list.length > 1 ? 'Step back (A / D: another ship)' : 'Step back',
-      update: (dt, input) => {
-        t += dt; cool -= dt;
-        player.pos.lerp(T.stand, Math.min(1, dt * 4)); player.yaw = dampAngle(player.yaw, T.facing, 6, dt);
-        if (list.length > 1 && cool <= 0) {
-          const step = input.hit('d') || input.hit('arrowright') ? 1 : input.hit('a') || input.hit('arrowleft') ? -1 : 0;
-          if (step) { idx = (idx + step + list.length) % list.length; cool = 0.4; tell(); }
-        }
-        fov = clamp(fov - (input.wheel || 0) * 0.6, 2.2, 12);
-        const s = sel();
-        if (s) ships.aim(s, tmp); else tmp.copy(seaward);
-        aimAt.lerp(tmp, Math.min(1, dt * 2.2));
-        // the glass swings round on its tripod; the eye stays at its eyepiece
-        const dx = aimAt.x - T.pivot.x, dz = aimAt.z - T.pivot.z, d = Math.hypot(dx, dz) || 1;
-        // (once the eye is at the eyepiece the brass is all round it: the round glass stands for the view down it)
-        if (T.obj) { T.obj.rotation.set(0, Math.atan2(dx, dz) - lh.yaw, 0); T.obj.visible = t < 0.65; }
-        shot.pos.set(T.pivot.x - (dx / d) * 0.62, T.eye.y, T.pivot.z - (dz / d) * 0.62);
-        shot.look.copy(aimAt); shot.fov = THREE.MathUtils.lerp(shot.fov, fov, Math.min(1, dt * 3));
-        if (t > 1 && (input.hit('e') || input.hit('escape') || input.down('w') || input.down('s'))) end();
-      },
-    };
-  }
+  telescope() { telescope(this); }
   logEntry() {
     const env = this.app.env, h = env.hour;
     const hh = String(Math.floor(h)).padStart(2, '0'), mm = String(Math.floor((h % 1) * 60)).padStart(2, '0');
@@ -946,6 +829,30 @@ export class Activities {
   }
 
   // the brass scope on the lookout: a long lens on the treehouse across the valley
+  // the bucket goes down on its rope, strikes the water, fills, and is wound up again; and he drinks
+  draw(Q, F) {
+    const { player, audio, rig, env } = this.app, w = player.w, f = Q.yaw, fx = Math.sin(f), fz = Math.cos(f); player.locked = true; player.auto = null; player.vel.set(0, 0); let t = 0, phase = 'down', k = 0, tick = 0; const from = player.pos.clone(), B = new THREE.Vector3(); F.dropTo = 2.35; F.wellWater.visible = false; if (env.snowCover > 0.75) this.toast('A skin of ice down there. The bucket breaks it.', 3);
+    const done = () => { player.locked = false; w.bend = 0; if (rig) rig.hands = null; this.active = null; F.dropTo = 0.5; };
+    // both hands on the rope, one over the other
+    const hold = (pull) => { if (!rig?.ok) return; k = Math.min(1, k + 0.05); const c = t * 3.4, y = (s) => 1.24 + (pull ? 0.17 * Math.sin(c + s * 1.57) : 0.06 * Math.sin(c + s * 1.57)), H = (s) => ({ p: B.copy(F.wellAt).setY(player.pos.y + y(s)).addScaledVector(new THREE.Vector3(fx, 0, fz), -0.5).clone().add(new THREE.Vector3(fz * 0.05 * s, 0, -fx * 0.05 * s)), pole: new THREE.Vector3(fz * s - fx * 0.3, -0.7, -fx * s - fz * 0.3), w: k, curl: 1.25 }); rig.hands = { L: H(1), R: H(-1) }; };
+    this.active = { kind: 'well', label: 'at the well', exitText: 'Leave it', get phase() { return phase; }, update: (dt, input) => {
+      t += dt; w.speed = 0; w.setMode('idle'); player.yaw = dampAngle(player.yaw, f, 7, dt); player.pos.x = damp(player.pos.x, Q.at.x + fx * 0.12, 5, dt); player.pos.z = damp(player.pos.z, Q.at.z + fz * 0.12, 5, dt);
+      if ((tick -= dt) < 0 && phase !== 'drink' && phase !== 'fill') { tick = phase === 'up' ? 0.62 : 0.5; audio?.fx('creak', { vol: 0.07, rate: 1.3 + Math.random() * 0.2, rev: 0.15 }); }
+      if (phase === 'down') { hold(false); if (F.drop > 2.3) { phase = 'fill'; t = 0; audio?.fx('splash', { vol: 0.3, rate: 0.8, rev: 0.8 }); audio?.fx('plop', { vol: 0.3, rate: 0.7, rev: 0.8 }); } }
+      else if (phase === 'fill') { hold(false); if (t > 0.9) { phase = 'up'; t = 0; F.dropTo = 0.5; F.wellWater.visible = true; } }
+      else if (phase === 'up') { hold(true); if (F.drop < 0.58) { phase = 'drink'; t = 0; audio?.fx('plop', { vol: 0.12, rate: 1.4 }); } }
+      else if (t < 2.7) {      // two cupped hands into the bucket, and to his mouth
+        const u = t < 0.7 ? 0 : t < 1.2 ? (t - 0.7) / 0.5 : t < 2.1 ? 1 : 1 - (t - 2.1) / 0.6, e = u * u * (3 - 2 * u), z = 0.52 - 0.32 * e, y = 0.86 + 0.66 * e, H = (s) => ({ p: new THREE.Vector3(player.pos.x + fx * z + fz * 0.055 * s, player.pos.y + y, player.pos.z + fz * z - fx * 0.055 * s), pole: new THREE.Vector3(fz * s, -0.8, -fx * s), w: Math.min(1, t * 3, (2.7 - t) * 3), curl: 0.55 }); if (rig?.ok) rig.hands = { L: H(1), R: H(-1) }; w.bend = 0.18 * (1 - e);
+      } else { this.toast(env.snowCover > 0.5 ? 'So cold it hurts his teeth.' : env.summerW > 0.5 ? 'Cold as stone, in the middle of summer.' : 'Cold, and sweet, and it tastes a little of iron.', 3.5); done(); }
+      if (input.hit('escape') || (input.hit('e') && t > 0.4)) done();
+    } };
+  }
+
+  // hand over hand on the rope of the hoist, for as long as the basket is on its way
+  hoist(up) {
+    const { player, treehouse, audio } = this.app, O = treehouse.outside; O.dropTo = up ? 1.1 : 6.35; O.onCreak = () => audio?.fx?.('creak', { vol: 0.09, rate: 1.25 + Math.random() * 0.25 }); this.toast(up ? 'The pulley squeaks; the basket comes up, turning.' : 'You pay out the rope and the basket goes down past the deck.', 3.5); player.w.setMode('idle');
+  }
+
   lookout(sp) {
     const { player, cam } = this.app;
     player.locked = true; player.w.speed = 0; player.w.setMode('idle');

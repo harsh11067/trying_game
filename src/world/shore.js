@@ -295,7 +295,7 @@ export class Shore {
     for (let k = 0; k < 4; k++) {
       const o = new THREE.Vector3(1.6 + k * 0.45, 0, -1.4 + (k % 2) * 0.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), seaward + 0.5);
       const fl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), glass); const fx = bx + o.x, fz = bz + o.z;
-      fl.position.set(fx, H(fx, fz) + 0.12, fz); fl.castShadow = true; this.group.add(fl);
+      fl.position.set(fx, H(fx, fz) + 0.12, fz); fl.castShadow = true; this.group.add(fl); (this.floats ||= []).push(fl);
     }
     const coil = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 18), rope); coil.rotation.x = Math.PI / 2;
     const co = new THREE.Vector3(-1.2, 0, -1.3).applyAxisAngle(new THREE.Vector3(0, 1, 0), seaward + 0.5);
@@ -315,7 +315,7 @@ export class Shore {
     this.cove = { boat: g, seat: new THREE.Vector3(bx, H(bx, bz) + 0.55, bz), seaward };
     // somewhere to sit: the boat's gunwale, looking out
     const sd = new THREE.Vector3(0.3, 0, -0.95).applyAxisAngle(new THREE.Vector3(0, 1, 0), seaward + 0.5);
-    const seat = new THREE.Vector3(bx + sd.x, H(bx, bz) + 0.62, bz + sd.z);
+    const seat = new THREE.Vector3(bx + 0.24, H(bx + 0.24, bz + 0.84) + 0.51, bz + 0.84);      // (measured on the hull: its seaward side)
     const fx = Math.sin(seaward), fz = Math.cos(seaward);
     this.spots = {
       boat: { seat, facing: seaward, approach: new THREE.Vector3(seat.x + fx * 0.7, H(seat.x + fx * 0.7, seat.z + fz * 0.7), seat.z + fz * 0.7),

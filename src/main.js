@@ -17,6 +17,9 @@ import { Tracks, Kick, Banks, weather, weatherU, bakeCover } from './render/grou
 import { makeBlossomTree, treeUniforms } from './world/trees.js';
 import { Colliders } from './core/colliders.js';
 import { Treehouse } from './world/treehouse.js';
+import { Finds } from './world/finds.js';
+import { Loose } from './systems/loose.js';
+import { buildOutside, stirOutside } from './world/treeout.js';
 import { ageBuildings } from './world/patina.js';
 import { Factory } from './world/factory.js';
 import { HomeLife } from './world/homelife.js';
@@ -36,6 +39,7 @@ import { Ships } from './world/ships.js';
 import { Trail } from './world/trail.js';
 import { Village } from './world/village.js';
 import { Orchard } from './world/orchard.js';
+import { solidify } from './core/solidify.js';
 import { ShoreTree } from './world/shoretree.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -134,7 +138,9 @@ async function build() {
   app.village = new Village(scene, app.terrain, app.colliders, app.lanternSpots);
   // the room inside the treehouse: furniture modelled in Unreal Engine (work/unreal/), loaded as one glTF
   await app.treehouse.loadShell(loader).catch((e) => console.warn('the treehouse did not load', e));
+  await buildOutside(app.treehouse, loader, app.colliders, app).catch((e) => console.warn('the outside of the treehouse did not load', e));
   await app.treehouse.loadInterior(loader).catch((e) => console.warn('treehouse interior did not load', e));
+  if (app.treehouse.outside) app.treehouse.outside.boxOn = () => audio.boxOn;
   app.treehouse.onDoor = (open) => { if (open) audio.door(); };
   // the lantern works (Unreal) with its yard props (Blender), and the ridge trail with the lookout on its summit
   app.factory = new Factory(scene, app.terrain, app.colliders);
@@ -145,6 +151,7 @@ async function build() {
   // grandma's house on the lake's north shore
   app.khata = new Khata(scene, app.terrain, app.colliders);
   app.khata.onDoor = (open) => { if (open) audio.door(); };
+  app.lighthouse.onDoor = (open, at) => { if (at.distanceTo(app.camera.position) < 14) { if (open) audio.door(); else audio.fx('thud', { vol: 0.2, rate: 0.8 }); } };
   // the old cedar wood the path to it runs through
   app.cedar = new CedarWood(scene, app.terrain, app.colliders, env);
   await raiseShrine(app.cedar, loader).catch((e) => console.warn('the shrine did not load', e)); if (app.cedar.lanternSpot) app.lanternSpots.push(app.cedar.lanternSpot);
@@ -190,6 +197,7 @@ async function build() {
 
   await step('waking the wanderer…', 78);
   app.player = new Player(scene, app.terrain, app.colliders, app.lake);
+  app.player.steer = (...a) => app.lighthouse?.model && app.lighthouse.guide(...a); app.player.guard = (a, b) => app.lighthouse?.model && app.lighthouse.guard(a, b);
   // the user's cowboy: Mixamo's rig of him with his motion clips (cowboy_anim.glb), dressed in the
   // textured materials of cowboy.glb; the procedural motion drives him between clips.
   // ?norig = old procedural body, ?rig=url = another rig (procedural motion only)
@@ -206,6 +214,12 @@ async function build() {
   }
   app.player.onStep = (kind, sp) => { audio.step(app.places?.ground(kind, app.player.pos) || kind, sp); footfall(kind, sp); };
   app.player.onLand = (v) => audio.land(v);
+  // pushing through a bough: it swings, gives up a few leaves or its snow, and he hears it
+  app.player.onBrush = (kind, k, sp, p, o) => {
+    const snow = env.snowCover > 0.45, fern = kind === 'fern'; audio.fx('rustle', { vol: (fern ? 0.07 : 0.13) * Math.min(1.5, 0.5 + sp * 0.3) * (0.5 + k * 0.5), rate: (fern ? 1.35 : kind === 'fir' ? 0.8 : 1) * (0.9 + Math.random() * 0.2) });
+    if (o && !fern) app.forest.bump(o.x, o.z, Math.min(1, 0.35 + k * 0.4 + sp * 0.12)); if (fern) return;
+    const at = p.clone(); at.y += 1.9; if (snow) app.particles.burst(at, 0.8, 14, { snow: true, spread: 0.4, vy: -0.5, size: 0.55 }); else if (kind === 'leaf' && env.autumnW > 0.3 && Math.random() < 0.7) app.particles.burst(at, 0.7, 5, { spread: 0.5 });
+  };
   app.playerPos = app.player.pos;
   app.cam = new CameraRig(camera, app.terrain, app.colliders);
   app.cam.yaw = app.player.yaw + Math.PI;
@@ -237,11 +251,14 @@ async function build() {
   app.lake.hiddenDuringReflection.push(app.cedar?.group, app.barn.root, app.factory?.root, app.trail?.group, app.props?.group, app.treehouse?.root,
     ...app.orchard.trees.map((t) => t.group), ...app.blossoms.map((b) => b.group),
     () => app.animals?.list.map((a) => a.holder) ?? [], () => app.lighthouse?.far ?? [], app.khata?.inner);
+  app.finds = await new Finds(app, loader).load(); app.lake.hiddenDuringReflection.push(app.finds.treeG, app.finds.wellG, () => (app.finds.moths ? [app.finds.moths] : []));
+  app.loose = new Loose(app); app.lake.hiddenDuringReflection.push(app.loose.group);
   app.boats = new Boats(app, scene);
   app.nature = await loader.loadAsync(import.meta.env.BASE_URL + 'models/nature.glb').then((g) => new Nature(app, scene, g)).catch((e) => { console.warn('scanned rocks and plants did not load', e); return null; }); await app.nature?.lay(loader, scene);
   app.lake.hiddenDuringReflection.push(...(app.nature?.pools.flatMap((p) => p.meshes) || []));
   // small far things drop out of every pass (farcull.js)
   app.farCull = new FarCull();
+  app.farCull.add(app.finds?.group, app.loose?.group);
   app.farCull.add(app.nature?.lakeside, app.factory?.root, app.barn.root, app.trail?.group, app.props?.group, app.village?.root, app.cedar?.group, app.treehouse?.root,
     app.lighthouse?.root, app.khata?.root, app.shore?.group, ...app.orchard.trees.map((t) => t.group), ...app.blossoms.map((b) => b.group),
     () => app.animals?.list.map((a) => a.holder) ?? []);
@@ -295,9 +312,15 @@ async function build() {
     audio.hoof(hard ? 'clop' : 'hoof', (hard ? 0.2 : 0.34) * (1 - d / 22) ** 1.3 * (front ? 1 : 0.8), pan, a.sp === 'cow' ? 1.18 : a.sp === 'bear' ? 1.3 : 1);
   };
   app.colliders.settle((x, z) => app.terrain.height(x, z));
+  {
+    const flat = (o) => !/flower|lily|chamomile|lupin/i.test(o.name);
+    app.solid = solidify(app.colliders, (x, z) => app.terrain.height(x, z), [{ root: app.shore.group }, { root: app.props.group, keep: flat }, { root: app.nature?.group || app.nature?.root }, { root: app.cedar.group, keep: (o) => !/thatch|rope|paper|shide|tuft/i.test(o.name) },
+      ...app.forest.rockMeshes.map((root) => ({ root })), ...app.blossoms.map((b) => ({ root: b.group })), ...app.orchard.trees.map((t) => ({ root: t.obj?.group || t.group })), { root: app.shoreTree.group }, { root: app.finds.treeG }, { root: app.barn.root, keep: (o) => /thatch/i.test(o.name) }]);
+    app.colliders.addCircle(108.5, -210.0, 0.5, 'trunk'); { const p = app.lighthouse.W(-3.43, 0, -3.59); app.colliders.addCircle(p.x, p.z, 0.2, 'bucket', p.y - 0.5, p.y + 1.4); }      // grandmother's willow; the keeper's scuttle
+  }
   // prints, spray, snow banks, and snow and wet on whatever stands in the open
   app.tracks = new Tracks(renderer, app.terrain); app.kick = new Kick(scene, app.terrain); app.banks = new Banks(scene, app.terrain); app.lake.hiddenDuringReflection.push(app.kick.mesh, app.banks.group);
-  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.barn.root, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.nature?.lakeside, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app);
+  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.barn.root, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.nature?.lakeside, app.story.group, app.finds.group, app.loose.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app);
   // the mill's walls and floors, and the khata's: one shadow each. What turns, swings or comes and goes keeps its own
   { const F = app.factory, P = F.parts || {}, K = app.khata; for (const [r, no] of [[F.root, [F.works?.root, F.leverArm, P.hh?.o, P.hm?.o]], [K.root, [K.wheel, K.sway, ...(K.doors || []).map((d) => d.piv)]]]) oneShadow(r, (o) => no.includes(o) || /lantern/i.test(o.name)); }
   app.life = new HomeLife(app, homeProps, kilim); app.camera = camera; app.places = new Places(app, audio); if (homeProps && app.factory.works) app.factory.dryingBoards(homeProps, app.life.mat); weather(outdoors);
@@ -382,7 +405,7 @@ function updateLighting(dt = 0) {
   const p = env.pal, day = Math.max(0, env.sunDir.y), night = env.nightFactor;
   // the sun, or the moon once it is dark, is the key light; pi turns 'how bright a white wall looks' into light
   const moon = env.sunDir.y < -0.05, lightDir = moon ? env.moonDir : env.sunDir;
-  rig.update(dt, env, lightDir, app.focus || camera.position, camera);
+  rig.update(dt, env, lightDir, app.lodAt || app.focus || camera.position, camera);
   const indoors = Math.max(app.treehouse?.insideW || 0, 0.7 * (app.factory?.insideW || 0), 0.9 * (app.lighthouse?.insideW || 0), 0.85 * (app.khata?.insideW || 0), 0.6 * (app.barn?.insideW || 0));
   sun.intensity = Math.PI; if (moon) sun.color.copy(env.moonLight).multiplyScalar(THREE.MathUtils.smoothstep(-env.sunDir.y, 0.05, 0.16) * (1 - env.rain * 0.6)); else sun.color.copy(p.sun).multiplyScalar(THREE.MathUtils.smoothstep(env.sunDir.y, -0.045, 0.02) * (1 - env.rain * 0.75));
   // the shade is lit by the whole sky (the environment map the sky is painted into); a little of it by the ground around
@@ -488,6 +511,7 @@ function handleKeys(dt) {
 
 const _er = new THREE.Vector3(), _ed = new THREE.Vector3(), ear = { spring: { d: 99, pan: 0 } };
 // where the ear is and what is round it: at his head when we play, at the camera in a film
+const boxAt = new THREE.Vector3();
 function audioContext() {
   const film = app.mode !== 'play', p = film ? camera.position : app.player.pos, E = ear, side = (x, z) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1; return (_er.x * dx + _er.z * dz) / d; };
   _er.set(1, 0, 0).applyQuaternion(camera.quaternion); E.x = p.x; E.z = p.z; E.rx = _er.x; E.rz = _er.z; const g = app.terrain.height(p.x, p.z), ld = lakeDist(p.x, p.z), cd = coastDist(p.x, p.z);
@@ -496,6 +520,8 @@ function audioContext() {
   E.treeNear = Math.min(1, forestDensity(p.x, p.z) * 1.5 + (Math.hypot(p.x - TREEHOUSE.x, p.z - TREEHOUSE.z) < 14 ? 0.8 : 0)); E.cedar = Math.max(0, 1 - Math.hypot(p.x - CEDAR_WOOD.x, p.z - CEDAR_WOOD.z) / CEDAR_WOOD.r);
   // walls: thin boards in the tree, clay and thatch at the farm, brick at the mill, a metre of stone at the light. An open door lets some of it in
   E.indoor = 0; E.walls = 0.8; for (const [b, w, door] of [[app.treehouse, 0.62, app.treehouse?.doorOpen], [app.factory, 0.6, 0], [app.lighthouse, 0.95, 0], [app.khata, 0.85, app.khata?.doors ? Math.max(...app.khata.doors.map((d) => Math.abs(d.a) / (Math.abs(d.open) || 1))) : 0]]) { if (!b) continue; const k = film ? (b.isInside?.(p) ? 1 : 0) : b.insideW || 0; if (k > E.indoor) { E.indoor = k; E.walls = w * (1 - 0.4 * Math.min(1, door || 0)); } }
+  { const m = app.treehouse.musicBox; if (m && audio.boxOn) E.box = [camera.position.distanceTo(m.getWorldPosition(boxAt)), app.treehouse.insideW]; }
+  E.wade = !film && app.player.inWater && !app.player.swimming ? Math.hypot(app.player.vel.x, app.player.vel.y) : 0;
   E.height = Math.max(0, p.y - g); E.alt = Math.max(0, p.y - WATER_LEVEL); E.resting = app.activities.resting; E.birdBoost = app.activities.active?.resting ? 1.8 : 1;
   const s = app.cedar?.spout; if (s) { _ed.subVectors(s, p); E.spring.d = _ed.length(); E.spring.pan = side(s.x, s.z); } else E.spring.d = 99; return E;
 }
@@ -532,7 +558,7 @@ function frame(ts) {
     player.indoors = !!app.cam.room;
     if (!app.debugCam) app.cam.update(dt, input, player.pos, player.yaw, player.w.speed > 0.3, extra);
     // a mouse drag while seated hands the view back to the free camera
-    if (app.cam.shot && (Math.abs(input.mdx) + Math.abs(input.mdy) > 2)) app.cam.clearShot();
+    if (app.cam.shot && !app.activities.active?.holdShot && (Math.abs(input.mdx) + Math.abs(input.mdy) > 2)) app.cam.clearShot();
   } else if (app.mode === 'film') {
     app.cinema.update(dt);
   } else {
@@ -542,7 +568,8 @@ function frame(ts) {
   const who = app.mode === 'play' ? player.pos : app.mode === 'film' ? app.cinema.focus : null;      // whose room is lit, whose forge is heard
   app.focus = app.debugCam ? app.focus : (app.mode === 'play' ? player.pos : camera.position);
   camFade.uFocus.value.copy(app.mode === 'play' ? player.pos : camera.position).y += app.mode === 'play' ? 1.3 : 0;   // trees between lens and him dissolve
-  app.farCull?.update(camera.position, dt);
+  const lodAt = app.lodAt || camera.position;      // through the telescope: the country it is pointed at
+  app.farCull?.update(lodAt, dt);
 
   updateLighting(dt);
   app.sky.update(env, camera, dt);
@@ -553,12 +580,12 @@ function frame(ts) {
   app.lake.update(env, dt, scene.fog, app.mode === 'play' && !app.debugCam ? player.pos : camera.position);
   const focus = app.focus;
   app.grass.update(env, focus, player.pos, scene.fog, app.terrain);
-  app.forest.update(env, camera);
-  app.treehouse.update(env, dt, who, camera.position);
+  app.forest.update(env, camera, app.lodAt);
+  app.treehouse.update(env, dt, who, camera.position); stirOutside(app.treehouse, env, dt, camera.position);
   app.factory?.update(env, dt, who, camera.position, audio);
   app.trail?.update(env, dt, who, audio);
   app.lighthouse?.update(env, dt, who, camera.position);
-  app.boats?.update(dt); app.nature?.update(env, camera.position);
+  app.boats?.update(dt); app.nature?.update(env, lodAt); app.finds?.update(dt, env, camera.position); app.loose?.update(dt, env);
   app.khata?.update(env, dt, who, camera.position); app.life?.update(dt, env, who);
   app.cedar?.update(env, dt, camera.position);
   app.shore?.update(env, dt, camera.position);

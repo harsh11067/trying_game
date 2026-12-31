@@ -21,8 +21,8 @@ export const KINDS = [
 ];
 export const KIND = Object.fromEntries(KINDS.map((k, i) => [k.id, i]));
 
-export const lodU = { uLodR: { value: 70 } };      // where a tree becomes its picture (metres from the eye); 0 = pictures only
-const LOD = /* glsl */`float lodOf(vec2 p){ return smoothstep(uLodR - 7.0, uLodR + 7.0, distance(cameraPosition.xz, p)); }`, DITHER = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))';
+export const lodU = { uLodR: { value: 70 }, uLodC: { value: new THREE.Vector3() }, uBump: { value: new THREE.Vector4() } };      // where a tree becomes its picture (metres from the eye); 0 = pictures only
+const LOD = /* glsl */`uniform vec3 uLodC; uniform vec4 uBump; float lodOf(vec2 p){ return smoothstep(uLodR - 7.0, uLodR + 7.0, distance(uLodC.z > 0.5 ? uLodC.xy : cameraPosition.xz, p)); }`, DITHER = 'fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))';
 export const leafU = { uSpr: { value: 1 }, uSum: { value: 0 }, uAut: { value: 0 }, uLeaf: { value: 1 } };      // how much of each season, and how many leaves are left
 const TINT = /* glsl */`
   // one tree turns before its neighbour, and never to quite the same colour
@@ -33,6 +33,7 @@ const texOf = (() => { const L = new THREE.TextureLoader(), c = {}; return (n, s
 const SWAY = /* glsl */`
   vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]); float ph = ip.x * 0.11 + ip.z * 0.07; vVar = fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453);
   float sy = transformed.y * transformed.y, rr = length(transformed.xz);
+  { vec2 bd = ip.xz - uBump.xy; float bm = uBump.z * exp(-dot(bd, bd) * 1.5) * (sy + rr * 0.5); transformed.x += sin(uBump.w) * bm; transformed.z += sin(uBump.w * 0.83 + 1.0) * bm * 0.7; transformed.y += sin(uBump.w * 1.9 + rr * 20.0) * bm * 0.25; }
   transformed.x += (sin(uTime * 0.8 + ph) * 0.012 + sin(uTime * 2.1 + ph * 3.0) * 0.004) * sy * (0.5 + uWind); transformed.z += cos(uTime * 0.7 + ph) * 0.008 * sy * (0.5 + uWind);
   transformed.y += sin(uTime * 2.4 + ip.x * 0.37 + ip.z * 0.23 + transformed.y * 23.0 + rr * 31.0) * 0.010 * rr * (0.4 + uWind) * aKind;
   transformed.xz += vec2(sin(uTime * 5.1 + position.x * 90.0 + ph), cos(uTime * 4.3 + position.z * 80.0)) * 0.0011 * aKind * (0.3 + uWind);`;

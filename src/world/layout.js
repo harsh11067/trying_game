@@ -40,7 +40,8 @@ export function houseBareDist(x, z) { let d = 1e9; for (const c of YARDS) if (Ma
 
 // the little Jizo at the trailhead, the fishing things on the bank by the dock, the fire on the peak: where people stop, nothing grows
 export const JIZO = { x: 211.5, z: -160.76 }, BANK = { x: 13.7, z: -101.2 };
-export const BARE = [[JIZO.x + 0.55, JIZO.z, 0.95], [BANK.x, BANK.z + 0.1, 1.15], [BANK.x - 1.6, BANK.z + 0.2, 0.95], [49.25, -318.37, 1.5]];
+export const BARE = [[JIZO.x + 0.55, JIZO.z, 0.95], [BANK.x, BANK.z + 0.1, 1.15], [BANK.x - 1.6, BANK.z + 0.2, 0.95], [49.25, -318.37, 1.5],
+  [79, -222, 2.3], [78.6, -224, 1.6], [79.4, -220.4, 1.5], [38.0, 32.1, 1.5], [-14, 156, 1.0]];      // the mill, the first farm's well, the old tree on the knoll
 
 // Fruit trees: the peach orchard round the treehouse, a mixed grove east of the cabins (apple,
 // persimmon, plum and yuzu in loose rows), and a few strays about the valley.
@@ -384,9 +385,9 @@ function bench() {
   return BENCH;
 }
 export const lighthousePath = () => bench();
-// the lighthouse model turns on its terrace so the gate in its wall (at 38.5° in the model, lh_site.py) meets the
+// the lighthouse model turns on its terrace so the gate in its wall (at 15.3° in models/lighthouse.glb, measured) meets the
 // top of the stone stair; lighthouseLocal gives a world point in the model's frame (x across the house, z seaward)
-export const LH_GATE = (38.5 * Math.PI) / 180;
+export const LH_GATE = (15.3 * Math.PI) / 180;
 let LH_YAW = null;
 export function lighthouseYaw() {
   if (LH_YAW === null) {

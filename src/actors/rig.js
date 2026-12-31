@@ -18,6 +18,7 @@ const WALK_OPEN = 0.028, UP = new V(0, 1, 0);               // metres each foot 
 const sstep = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 
 // how each clip is used — names are set by work/build_motions.mjs
+const ANKLE = 0.115;      // his ankle above the sole of the boot
 export const CLIP_META = {
   run: { loop: true, inPlace: true }, walk: { loop: true, inPlace: true },
   turnBack: { rootTurn: true },      // about-turn on the move: 180° to his right, travel and turn taken out and given to the player
@@ -259,7 +260,7 @@ export class CharacterRig {
     this.wgt = Math.abs(d) <= step ? this.target : this.wgt + Math.sign(d) * step;
     if (this.wgt <= 0 && this.action && this.target === 0) { this.mixer.stopAllAction(); this.action = null; this.name = null; this.meta = {}; }
     // unmapped bones (shoulders, fingers, toes, mid-spine) rest under the procedural pose
-    if (this.unmapped && (haveClip || this._dirty || this.reach)) { for (const b of this.unmapped) b.quaternion.copy(rt.restLocal.get(b)); this._dirty = haveClip || !!this.reach; }
+    if (this.unmapped && (haveClip || this._dirty || this.reach || this.hands)) { for (const b of this.unmapped) b.quaternion.copy(rt.restLocal.get(b)); this._dirty = haveClip || !!(this.reach || this.hands); }
     rt.update();
     if (haveClip && this.wgt > 0) {
       const k = sstep(this.wgt);
@@ -276,21 +277,37 @@ export class CharacterRig {
       this.hips.position.lerp(this.clipHips, k);
       if (tilt) this.hips.quaternion.premultiply(this._tq.identity().slerp(tilt.q, k));
       this.model.updateMatrixWorld(true);
+      // leaning on a back that stands straighter than the one the pose was made against: the trunk comes up to it from the waist
+      if (this.upright && this.meta.anchor === true) { const sp = this._spine ||= this.hips.children.find((o) => o.isBone && /spine/i.test(o.name)); if (sp) { const q = this._uq ||= new Q(), pw = this._up ||= new Q(), bw = this._ub ||= new Q(); q.setFromAxisAngle((this._ux ||= new V()).set(1, 0, 0).applyQuaternion(this.model.quaternion), this.upright * k); this.rt._wq(sp.parent, pw); this.rt._wq(sp, bw); sp.quaternion.copy(pw.invert().multiply(q.multiply(bw))); sp.updateWorldMatrix(false, true); } }
       if (this.runK > 0.001 && this.action?._auto) this._openLegs(0.085 * k * this.runK);
     }
     this._bearing(dt, haveClip ? sstep(this.wgt) : 0);
     this._feet(dt, haveClip ? sstep(this.wgt) : 0);
-    if (this.reach) this._reach(dt);
+    if (this.plant) this._plant(dt);
+    if (this.reach || this.hands) this._reach(dt);
     this._holders();
   }
 
-  // hands to where they are wanted: reach = { R: {p: world point, w: 0..1, pole: world direction for the elbow, curl}, L: … }
+  // feet where they are wanted: plant = { L: {p: the ground under the ankle, yaw, pitch, w: 0..1}, R: … }. The leg bends to it, the sole
+  // lies flat on it; whatever the body does meanwhile, that foot does not move. unplant(t) lets go of them over t seconds
+  _plant(dt) {
+    const P = this.plant, b = this.rt.bones; if (this._let > 0) { this._letT += dt; if (this._letT >= this._let) { this.plant = null; this._let = 0; return; } } const k = this._let > 0 ? 1 - this._letT / this._let : 1;
+    const a = this._pa ||= new V(), pw = this._pp ||= new Q(), bw = this._pb ||= new Q(), q = this._pq ||= new Q(), eu = this._pe ||= new THREE.Euler(), to = this._pt ||= new V();
+    for (const s of ['L', 'R']) {
+      const g = P[s]; if (!g) continue; const wt = g.w * k; if (wt < 0.002) continue; const an = b['ankle' + s]; a.setFromMatrixPosition(an.matrixWorld); to.copy(g.p); to.y += ANKLE * Math.cos(g.pitch || 0); a.lerp(to, wt); (this._pk ||= new V()).set((s === 'L' ? 0.16 : -0.16), 0.35, 1).applyQuaternion(this.model.quaternion); this._legTo(s, a, 0, 0, this._pk);
+      this.rt._wq(an, bw); q.setFromEuler(eu.set(g.pitch || 0, g.yaw, 0, 'YXZ')).multiply(this.rt.byBone.get(an).restT); bw.slerp(q, wt); this.rt._wq(an.parent, pw); an.quaternion.copy(pw.invert().multiply(bw)); an.updateWorldMatrix(false, true);
+    }
+  }
+  unplant(t = 0.25) { if (this.plant) { this._let = t; this._letT = 0; } }
+  footAt(s, out) { out.setFromMatrixPosition(this.rt.bones['ankle' + s].matrixWorld); out.y = this._groundUnder(out.x, out.z, this.model.position.y); return out; }
+
+  // hands to where they are wanted: hands (for things he does; it comes before what he carries) or reach = { R: {p: world point, w: 0..1, pole: world direction for the elbow, curl}, L: … }
   // (after everything else has posed him: a two-bone arm bent to the point, the fingers closed round what is there)
   _reach() {
     const b = this.rt.bones, S = this._r1 ||= new V(), E = this._r2 ||= new V(), H = this._r3 ||= new V(), T = this._r4 ||= new V(), n = this._r5 ||= new V(), e = this._r6 ||= new V(), q = this._rq ||= new Q(), pw = this._rp ||= new Q(), bw = this._rb ||= new Q();
     const swing = (bone, from, to, k) => { q.setFromUnitVectors(from.normalize(), to.normalize()); if (k < 1) q.slerp(this._rid ||= new Q(), 1 - k); bone.parent.getWorldQuaternion(pw); bone.getWorldQuaternion(bw); bone.quaternion.copy(pw.invert().multiply(q.multiply(bw))); bone.updateWorldMatrix(false, true); };
     for (const s of ['R', 'L']) {
-      const r = this.reach[s]; if (!r || !(r.w > 0.001)) continue;
+      const r = this.hands?.[s] || this.reach?.[s]; if (!r || !(r.w > 0.001)) continue;
       const up = b['sh' + s], fore = b['elbow' + s], hand = b['hand' + s]; up.getWorldPosition(S); fore.getWorldPosition(E); hand.getWorldPosition(H);
       const l1 = S.distanceTo(E), l2 = E.distanceTo(H); T.copy(r.p).sub(S); const d = Math.min(T.length(), (l1 + l2) * 0.995), dir = (this._r7 ||= new V()).copy(T).normalize(), a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
       n.copy(r.pole).addScaledVector(dir, -r.pole.dot(dir)).normalize(); e.copy(dir).multiplyScalar(a).addScaledVector(n, h);
@@ -413,11 +430,11 @@ export class CharacterRig {
   _groundUnder(x, z, y) { const p = this.player, h = this.terrain ? this.terrain.height(x, z) : y, s = p.colliders?.surfaceHeight?.(x, z, y, 0.42); this._onSurf = !!s && s.y > h; const g = this._onSurf ? s.y : h; return p.onIce && g < y ? y : g; }
   // hip, knee and ankle bent so the ankle is at `to`; the knee keeps the way it was pointing, the foot keeps its own angle to
   // the ground it stands on
-  _legTo(s, to, up, slope) {
+  _legTo(s, to, up, slope, knee_ = null) {
     const b = this.rt.bones, hip = b['hip' + s], knee = b['knee' + s], an = b['ankle' + s], H = this._l1 ||= new V(), K = this._l2 ||= new V(), A = this._l3 ||= new V(), D = this._l4 ||= new V(), n = this._l5 ||= new V(), e = this._l6 ||= new V(), q = this._lq ||= new Q(), pw = this._lp ||= new Q(), bw = this._lb ||= new Q(), foot = this._lf ||= new Q();
     H.setFromMatrixPosition(hip.matrixWorld); K.setFromMatrixPosition(knee.matrixWorld); A.setFromMatrixPosition(an.matrixWorld); this.rt._wq(an, foot);
     const l1 = H.distanceTo(K), l2 = K.distanceTo(A); D.copy(to).sub(H); const full = D.length(), d = Math.min(full, (l1 + l2) * 0.9985); D.normalize();
-    n.copy(K).sub(H); e.set(0, 0, 0.05).applyQuaternion(this.model.quaternion); n.add(e); n.addScaledVector(D, -n.dot(D)).normalize();
+    if (knee_) n.copy(knee_); else { n.copy(K).sub(H); e.set(0, 0, 0.05).applyQuaternion(this.model.quaternion); n.add(e); } n.addScaledVector(D, -n.dot(D)).normalize();
     const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
     const swing = (bone, from, dir) => { q.setFromUnitVectors(from.normalize(), dir.normalize()); this.rt._wq(bone.parent, pw); this.rt._wq(bone, bw); bone.quaternion.copy(pw.invert().multiply(q.multiply(bw))); bone.updateWorldMatrix(false, true); };
     e.copy(D).multiplyScalar(a).addScaledVector(n, h); swing(hip, K.sub(H), e.clone()); K.setFromMatrixPosition(knee.matrixWorld); A.setFromMatrixPosition(an.matrixWorld); swing(knee, A.sub(K), e.copy(H).addScaledVector(D, d).sub(K));

@@ -6,7 +6,7 @@ import random
 random.seed(7)
 clear('LH_Site'); clear('LH_Step'); clear('LH_Flag'); clear('LH_Laundry')
 st = MB('LH_Site')
-GAP, GW, WR = math.radians(38.5), math.radians(11), 8.8          # the gate faces where the mountain path's steps arrive
+GAP, GW, WR = math.radians(15.3), math.radians(11), 8.8          # the gate faces where the mountain path's steps arrive
 # dry-stone wall: two courses of irregular stones, a coping of stones set on edge
 a = GAP + GW
 while a < GAP - GW + TAU:

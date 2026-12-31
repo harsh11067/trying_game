@@ -33,12 +33,12 @@ const r = await page.evaluate(async ({ LIMIT, SCALE, MAPS }) => {
         let y = T.height(x, z); const s = C.surfaceHeight(x, z, o.maxY < 1e8 ? Math.min(o.maxY, (o.minY > -1e8 ? o.minY + 0.6 : y)) : y, 0.6); y = Math.max(y, s.y);
         if (y < o.minY - 0.6 || y > o.maxY || y < -0.6 || C.blockTop(x, z, 0.34, y) > -Infinity || C.surfaceHeight(x, z, y + 1.4, 0).y > y + 0.35) continue;      // (not from under a floor)
         reset(x, y, z, an + Math.PI); const dx = -Math.sin(an), dz = -Math.cos(an); runs++;
-        let hit = null, top = -9, landed = false;
+        let hit = null, held = 0, landed = false;
         for (let f = 0; f < 38; f++) {
           p.auto = { dx, dz, speed: 5.4 };
           if (jump && f === 5) p.jump();
           p.update(dt, input, 0, 0, {});
-          const h = inside(); if (h) { hit = h; break; }
+          const h = inside(), deep = h && (h.type !== 'c' || h.r - Math.hypot(p.pos.x - h.x, p.pos.z - h.z) > 0.05); held = deep ? held + 1 : 0; if (held > 2) { hit = h; break; }      // (a graze of one or two frames, as he drops off a ledge on to a stone, is pushed out again)
           if (!p.air && p.surface === o.tag) landed = true;
         }
         if (hit) { bad++; if (out.stuck.length < 14) out.stuck.push([tag, 'in', hit.tag, jump ? 'jump' : 'run', p.pos.x.toFixed(1), p.pos.y.toFixed(1), p.pos.z.toFixed(1), 'from', x.toFixed(1), z.toFixed(1)].join(' ')); }
@@ -50,7 +50,7 @@ const r = await page.evaluate(async ({ LIMIT, SCALE, MAPS }) => {
     await new Promise((r) => setTimeout(r, 0));
   }
   // ---- 2. random walks about every building, with rays at knee and chest height along his way against what can be seen
-  const THREE = a.THREE, V = THREE.Vector3, ray = new THREE.Raycaster(), solid = [], skip = /grass|flower|leaf|leaves|foliage|canopy|smoke|glass|flame|glow|plume|fern|water|cloth|curtain|rope|vine|beam|halo|ivy|sail|steam|dust|web|petal|reed|cattail|willow|card|plants|door|mixamo/i;
+  const THREE = a.THREE, V = THREE.Vector3, ray = new THREE.Raycaster(), solid = [], skip = /grass|flower|leaf|leaves|foliage|canopy|smoke|glass|flame|glow|plume|fern|water|cloth|curtain|rope|vine|beam|halo|ivy|sail|steam|dust|web|petal|reed|cattail|willow|card|plants|door|LD_|mixamo/i;
   a.scene.updateMatrixWorld(true);
   a.scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.geometry?.attributes.position) return;

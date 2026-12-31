@@ -22,6 +22,11 @@ an entry there and here whenever a new asset goes in.
 | The wayside: resting place on the ridge, stone lanterns, guide posts, Jizō in his shelter, hearth, beacon, cattle barn, wood stacks, casks, fishing things, tea under a paper umbrella by the lake; the works' yard (handcart, rain tubs with their fire pails, bamboo, coal) | Made for this project | — | Modelled by script in Blender 5.3 (`work/blender/wayside.py`), occlusion baked there. The words on the guide posts are set in Shippori Mincho (`work/signs.py`) |
 | The lantern-makers' benches and stools | Made for this project | — | Modelled by script in Blender 5.3 over the Blender MCP connection, weathered in vertex colours |
 | Eurasian robin | Nestaeric | CC-BY 4.0 | Sketchfab |
+| The grain mill below grandmother's house ("Water Mill") | denj666 | CC-BY 4.0 | <https://sketchfab.com/3d-models/cd95a56862524df288ce75ace57c19ee>. Modified: taken into its moving parts, simplified, textures packed into one sheet (`work/blender/finds.py`). The flume, footing and water are this project's own |
+| The well at the first farmhouse ("well wooden Village - 13MB") | ahmagh2e | CC-BY | <https://sketchfab.com/3d-models/d631c9a4fe304a2eb53a1a08854e0939>. Modified: simplified, textures packed, tinted. The bucket, rope and curb stones are this project's own |
+| The old bare tree on the knoll ("Winter Old Tree 150k 3d model free") | iGauravRajput | CC-BY | <https://sketchfab.com/3d-models/fe66688cc59146ffb10390a8df406e81>. Modified: simplified, textures packed |
+| Moths at the lanterns ("Lunamoth - Stylized animated model") | Meleagors | CC-BY | <https://sketchfab.com/3d-models/c28c7a2239c743b58e3ce55d0ad5eaeb>. Modified: simplified; the wing beat is this project's own |
+| The treehouse from outside: braces, lookout, ladder, hoist, wisteria, swing; the lighthouse's doors | Made for this project | — | Modelled by script in Blender 5.3 (`work/blender/treehouse_out.py`, `lh_doors.py`) |
 | Boulders, wildflower atlas | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Pieces cut from the diorama in Blender. The boulders were subdivided and displaced |
 | Big old tree | Sketchfab upload "Low poly big old tree", author unknown | unconfirmed | Trunk decimated from 28.5k to 4.2k triangles in Blender. The leaf cards are recoloured by season in the shader |
 | Ponderosa pines | Sketchfab upload "Pine forest at sunset", author unknown (trees made with Florasynth) | unconfirmed | Three mature trees and two young ones were taken from the stand. Their branches were decimated in Blender |
@@ -109,6 +114,7 @@ name.
 | | | |
 |---|---|---|
 | [three.js](https://threejs.org) | three.js authors | MIT |
+| [cannon-es](https://github.com/pmndrs/cannon-es) | pmndrs, after cannon.js by Stefan Hedman | MIT |
 | [Vite](https://vite.dev) | Vite team | MIT (build tool) |
 | [Blender](https://www.blender.org) | Blender Foundation | GPL (a tool, used to prepare and convert models; none of its code ships) |
 | [Unreal Engine 5.9](https://www.unrealengine.com) | Epic Games | Unreal Engine EULA (a tool, used to model and export the room's furniture and the lantern works; no engine code or Epic content ships) |
@@ -131,9 +137,16 @@ repository (`/sound/` is git-ignored).
 | Sea and lake water (“Sea, Bogatell dock”) | mcarrillomoreno | CC0 1.0 | <https://freesound.org/s/548274/> |
 | Steps on a dusty road | tec_studio | CC-BY 4.0 | <https://freesound.org/s/362137/> |
 | Steps on stone | Dengue800 | CC0 1.0 | <https://freesound.org/s/738035/> |
-| Dawn chorus, rain and thunder, a forest stream, mountain evening, tawny owl, horse, falling stones, and steps in leaves, grass, gravel, mud and on boards | Joseph Sardin, BigSoundBank.com | CC0 1.0 | <https://bigsoundbank.com/> |
+| A camp fire (“Campfire, close, long, crackling”) | newlocknew | CC-BY 4.0 | <https://freesound.org/s/730704/> |
+| The boiler under the works (“Boiler room, three ambiences”) | be_a_hero_not_a_patriot | CC0 1.0 | <https://freesound.org/s/460789/> |
+| Wading (“Footsteps in shallow beach water”) | nickcase | CC0 1.0 | <https://freesound.org/s/553159/> |
+| Cows close by (“Cow moo 2”) | spurioustransients | CC0 1.0 | <https://freesound.org/s/513558/> |
+| A train far off at night (“Steam train leaving Moor St station”) | keithpeter | CC0 1.0 | <https://freesound.org/s/125211/> |
+| The music box (“Lost Diary (BGM)”) | christmaskrumble666 | CC0 1.0 | <https://freesound.org/s/763521/> |
+| Dawn chorus, rain and thunder, a forest stream and a brook, mountain evening, tawny owl, horse, falling stones, a mill wheel, a hearth, and steps in snow, leaves, grass, gravel, mud and on boards | Joseph Sardin, BigSoundBank.com | CC0 1.0 | <https://bigsoundbank.com/> |
 
-Two recordings that came with them are **not** used: `558659` (it mixes in non-commercial material) and `107625` (Sampling+ 1.0).
+Some files that came with them are **not** used: `558659` (it mixes in non-commercial material), `107625` (Sampling+ 1.0), and `501730`, `647284` and the
+WildMesh_3D horse model (all CC BY-NC, non-commercial).
 
 ## Your own music
 
@@ -145,8 +158,8 @@ them is bundled. They load only when you paste a link, and their terms apply.
 Everything not listed above is generated procedurally: the terrain, sky, clouds, stars, lake and
 ice, grass and flowers, the blossom and fruit trees, the cedars' trunks, the treehouse, huts, lanterns, fence and dock, the
 wanderer and their animation, the birds' flocking, petals, rain, snow, smoke and fireflies. The
-music is synthesised, and so is every sound that no recording covers: steps in snow, on iron and wool and in water, the machines, clocks
-and fires, frogs, cicadas and some of the birds.
+music is synthesised, and so is every sound that no recording covers: steps on iron and wool, the machines and clocks,
+frogs, cicadas and some of the birds.
 
 ## Open questions
 

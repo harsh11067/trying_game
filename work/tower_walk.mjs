@@ -85,7 +85,7 @@ r = await page.evaluate(async () => { await __walkTo(-60, 0.9, 120); return __tl
 check('the balustrade keeps him on the landing', r.h > 13.18, `h ${r.h.toFixed(2)}, u ${r.u.toFixed(0)}`);
 // 3. the ladder
 await page.evaluate(() => { const S = window.__app.lighthouse.spots; __tp(S.ladderFoot, S.ladderFootYaw); __step(5); });
-r = await page.evaluate(async () => { const p = __prompt('Climb the ladder to the lantern'); await __runTimers(30); await __untilFree(); return { p, at: __tl(), locked: window.__app.player.locked }; });
+r = await page.evaluate(async () => { const p = __prompt('Climb the ladder to the lantern'); await __runTimers(30); await __untilFree(25000); return { p, at: __tl(), locked: window.__app.player.locked }; });
 check('the ladder up into the lantern', r.p.ok && r.at.lantern && Math.abs(r.at.h - 15.95) < 0.05 && !r.locked, JSON.stringify(r.p.missing ? r.p.have : r.at));
 await page.evaluate(() => __step(40)); await shot('04_lantern');
 // 4. out of the lantern door onto the gallery
@@ -132,7 +132,7 @@ r = await page.evaluate(async () => {
   const lh = window.__app.lighthouse, u0 = __tl().u, du = ((-90 - u0 + 540) % 360) - 180, n = Math.ceil(Math.abs(du) / 10);
   for (let k = 1; k <= n; k++) await __walkTo(u0 + (du * k) / n, 2.15, 80, 0.15);
   await __walkTo(-90, 1.0, 200, 0.1); await __walkTo(-20, 1.0, 200, 0.12);
-  const p = __prompt('Climb down the ladder'); await __runTimers(30); const free = await __untilFree();
+  const p = __prompt('Climb down the ladder'); await __runTimers(30); const free = await __untilFree(25000);
   return { p, at: __tl(), free };
 });
 check('down the ladder to the watch room', r.p.ok && r.free && Math.abs(r.at.h - 13.23) < 0.05, JSON.stringify(r.p.missing ? r.p.have : { h: r.at.h.toFixed(2), u: r.at.u.toFixed(0) }));

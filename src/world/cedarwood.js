@@ -109,7 +109,7 @@ const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a
 
 export class CedarWood {
   constructor(scene, terrain, colliders, env) {
-    this.terrain = terrain; this.env = env;
+    this.terrain = terrain; this.colliders = colliders; this.env = env;
     const group = this.group = new THREE.Group(); group.name = 'cedar-wood';
     scene.add(group);
     const spots = this.trees = cedarSpots(terrain);
@@ -316,7 +316,7 @@ export class CedarWood {
     const lookUp = { pos: new THREE.Vector3(s.x + ax * (s.R * 2.2 + 0.6), s.y + 1.4, s.z + az * (s.R * 2.2 + 0.6)), look: new THREE.Vector3(s.x + ax * 0.5, s.y + s.H * 0.8, s.z + az * 0.5), fov: 74 };
     const sa = toPath + 1.35, seat = new THREE.Vector3(s.x + Math.cos(sa) * (s.R * 2.05), 0, s.z + Math.sin(sa) * (s.R * 2.05));
     seat.y = H(seat.x, seat.z) + 0.5;
-    const facing = Math.atan2(Math.cos(sa), Math.sin(sa));
+    seat.x = s.x + 2.14; seat.z = s.z - 2.1; seat.y = H(seat.x, seat.z) + 0.5; const facing = 2.75;      // (a level place on a root, measured on it, with the trunk behind his back)
     this.spots = {
       stand, lookUp,
       rest: { seat, facing, approach: new THREE.Vector3(seat.x + Math.sin(facing) * 0.7, H(seat.x + Math.sin(facing) * 0.7, seat.z + Math.cos(facing) * 0.7), seat.z + Math.cos(facing) * 0.7),
@@ -422,8 +422,9 @@ export class CedarWood {
       const patchy = fbm(x * 0.05 + 7, z * 0.05 - 3, 2) * 0.5 + 0.5;
       if (rnd() > (nearLog ? 0.9 : 0.12 + 0.6 * sstep(0.45, 0.75, patchy)) * sstep(1.6, 4, pd) * (r > CW.r * 0.85 ? 0.5 : 1)) continue;
       if (!clearOfTrunks(x, z, -0.2)) continue; const b = this.shrineAt; if (b && (Math.hypot(x - b.basin.x, z - b.basin.z) < 1.5 || Math.hypot(x - b.lantern.x, z - b.lantern.z) < 1)) continue;
-      list.push({ x, z, s: 0.7 + rnd() * 0.75, yaw: rnd() * TAU });
+      const w = { x, z, s: 0.7 + rnd() * 0.75, yaw: rnd() * TAU }, q = this.spots?.rest?.seat; if (!q || Math.hypot(x - q.x, z - q.z) > 1.5) list.push(w);
     }
+    for (const f of list) this.colliders?.addBrush(f.x, f.z, 0.75 * f.s, 'fern');
     const im = new THREE.InstancedMesh(fern, fernMat, list.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
     list.forEach((f, i) => {

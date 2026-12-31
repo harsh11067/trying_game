@@ -429,8 +429,8 @@ export class Wanderer {
       const dangle = this.mode === 'dangle';
       for (const l of L) {
         const legSwing = dangle ? Math.sin(time * 1.3 + (l.s > 0 ? 0 : 1.6)) * 0.22 : 0;
-        this.rot(l.hip, -1.5, 0, l.s * 0.08, dt, 6);
-        this.rot(l.knee, dangle ? 1.25 + legSwing : 1.45, 0, 0, dt, 6);
+        this.rot(l.hip, -1.5 - (dangle ? (this.kick || 0) * 0.12 : 0), 0, l.s * 0.08, dt, 6);
+        this.rot(l.knee, dangle ? 1.25 + legSwing - (this.kick || 0) * 0.62 : 1.45, 0, 0, dt, 6);
         this.rot(l.ankle, -0.1 + (dangle ? legSwing * 0.4 : 0), 0, 0, dt, 6);
         l.skirt.rotation.x = -0.9;
       }
@@ -441,8 +441,9 @@ export class Wanderer {
         this.rot(a.elbow, -0.55, 0, 0, dt, 6);
         this.rot(a.hand, 0.3, 0, 0, dt, 6);
       }
-      this.rot(this.spine, -0.05 + Math.sin(time * 0.3) * 0.02, 0, 0, dt, 5);
-      this.rot(this.chest, -0.05 + breathe * 0.03, 0, 0, dt, 5);
+      const bend = this.bend || 0;      // (forward over his feet, going down and getting up)
+      this.rot(this.spine, -0.05 + bend * 0.65 + Math.sin(time * 0.3) * 0.02, 0, 0, dt, bend ? 9 : 5);
+      this.rot(this.chest, -0.05 + bend * 0.35 + breathe * 0.03, 0, 0, dt, bend ? 9 : 5);
       this.chest.scale.set(1 + breathe * 0.012, 1, 1 + breathe * 0.02);
       // gaze follows something interesting (birds, sunset)
       const gy = ctx.gazeYaw ?? Math.sin(time * 0.2) * 0.4;

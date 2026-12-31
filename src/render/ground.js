@@ -192,7 +192,7 @@ export class Kick {
   put(x, y, z, vx, vy, vz, size, alpha, kind, life, r, g, b) { const i = this.i; this.i = (i + 1) % KN; const j = i * 3, q = i * 4; this.p[j] = x; this.p[j + 1] = y; this.p[j + 2] = z; this.v[j] = vx; this.v[j + 1] = vy; this.v[j + 2] = vz; this.o[q] = size; this.o[q + 1] = alpha; this.o[q + 2] = kind; this.o[q + 3] = alpha; this.c[j] = r; this.c[j + 1] = g; this.c[j + 2] = b; this.k[q] = 0; this.k[q + 1] = life; this.k[q + 2] = kind; this.k[q + 3] = y; this.live = Math.max(this.live, 2); }
   // what: 'snow', 'dust', 'sand', 'leaf'; dir: the way the foot was going
   burst(what, x, y, z, dx, dz, sp, k = 1) {
-    const R = Math.random, [gn, pn, c, pc] = what === 'snow' ? [26, 3, [0.86, 0.88, 0.92], 0.16] : what === 'sand' ? [12, 1, [0.52, 0.46, 0.36], 0.06] : [5, 2, [0.36, 0.29, 0.2], 0.10], s = Math.min(1.6, sp / 3.2);
+    const R = Math.random, [gn, pn, c, pc] = what === 'snow' ? [26, 3, [0.86, 0.88, 0.92], 0.16] : what === 'water' ? [9, 0.6, [0.62, 0.68, 0.7], 0.05] : what === 'sand' ? [12, 1, [0.52, 0.46, 0.36], 0.06] : [5, 2, [0.36, 0.29, 0.2], 0.10], s = Math.min(1.6, sp / 3.2);
     for (let i = 0; i < gn * k * (0.35 + s); i++) { const a = R() * 6.283, v = (0.35 + R() * 1.1) * (0.5 + s * 0.8); this.put(x + Math.cos(a) * 0.07, y + 0.02, z + Math.sin(a) * 0.07, Math.cos(a) * v * 0.55 + dx * v * 0.9, 0.5 + R() * 1.7 * (0.5 + s * 0.7), Math.sin(a) * v * 0.55 + dz * v * 0.9, 0.008 + R() * R() * 0.022, 0.95, 0, 1.6, ...c); }
     for (let i = 0; i < pn * k * (0.3 + s); i++) this.put(x + (R() - 0.5) * 0.2, y + 0.06, z + (R() - 0.5) * 0.2, dx * 0.5 + (R() - 0.5) * 0.5, 0.22 + R() * 0.3, dz * 0.5 + (R() - 0.5) * 0.5, 0.22 + R() * 0.2, pc * Math.min(1, 0.4 + s * 0.6), 1, 1.3 + R() * 1.1, ...c);
   }

@@ -7,7 +7,7 @@ import SHEET from '../data/sounds.json';
 
 const url = (n) => `${import.meta.env.BASE_URL}sounds/${n}.ogg`;
 const EARLY = ['grass', 'leaves', 'gravel', 'dirt', 'wood', 'mud', 'stone', 'hoof', 'clop', 'creak', 'stones'];      // small, and wanted at once
-const PLAIN = /^(pines|open|howl|foliage|rain|sea|lap|stream|high)$/;                                               // nothing above 14 kHz worth the room it takes
+const PLAIN = /^(pines|open|howl|foliage|rain|sea|lap|stream|high|mill|boiler|wade|brook|fire)$/;                                               // nothing above 14 kHz worth the room it takes
 const curve = (up) => Float32Array.from({ length: 33 }, (_, i) => (up ? Math.sin((i / 32) * Math.PI / 2) : Math.cos((i / 32) * Math.PI / 2)));
 const UP = curve(true), DOWN = curve(false);
 
@@ -37,6 +37,15 @@ export class Recordings {
     this.load(name, PLAIN.test(name) ? 32000 : 48000).then((b) => { e.buf = b; }, () => { e.failed = true; }); return null;
   }
   drop(name) { if (this.beds.get(name)?.buf) this.beds.delete(name); }
+}
+
+// a bed that belongs to a spot (or to several of a kind: the stoves; the nearest is heard). of: [{ at, on() }], r: how far it carries
+export class SpotBed {
+  constructor(A, name, of, { r = 30, vol = 0.4, inside = false, rev = 0 }) { this.b = new Bed(A.ctx, A.rec, name, inside ? A.ambBus : A.outBus, rev ? [A.reverbIn, rev] : null, 9000); Object.assign(this, { of, r, vol }); A.placed.push(this); }
+  mix(step) {
+    let k = 0, p = 0; const c = this.cam?.() , e = c?.matrixWorld?.elements; if (c) for (const o of this.of) { const x = o.at.x - c.position.x, y = o.at.y - c.position.y, z = o.at.z - c.position.z, d = Math.hypot(x, y, z); if (d > this.r) continue; const v = (1 - d / this.r) ** 2 * (o.on ? o.on() : 1); if (v > k) { k = v; p = (x * e[0] + y * e[1] + z * e[2]) / Math.max(d, 1.5) * Math.min(1, d / 3) * 0.8; this.d = d; } }
+    this.b.set(k * this.vol, 0.3, p); if (k > 0) this.b.tone(1400 + 9500 * (1 - this.d / this.r) ** 1.3, 0.4); this.b.tick(step);
+  }
 }
 
 export class Bed {
