@@ -5,6 +5,7 @@ release/
 # raw downloads: large, and not ours to redistribute (see CREDITS.md)
 assets/raw/
 third_party/
+/sound/
 *.zip
 *.fbx
 /*.png
@@ -20,6 +21,11 @@ work/*
 !work/unreal/
 work/blender/*
 !work/blender/*.py
+!work/blender/*.sh
+# the scenes the models are made in
+!work/blender/blend/
+work/blender/blend/*
+!work/blender/blend/*.blend
 work/unreal/*
 !work/unreal/*.py
 !work/unreal/*.md

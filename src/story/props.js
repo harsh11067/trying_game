@@ -2,6 +2,7 @@
 // the beacon on the ridge, two cups, a folded blanket. All built here, in metres.
 import * as THREE from 'three';
 import { mulberry32 } from '../core/noise.js';
+import { fuse } from '../render/still.js';
 
 const V = THREE.Vector3;
 const base = import.meta.env.BASE_URL;
@@ -139,6 +140,7 @@ export function makeBeacon(firewood) {
   const flames = makeFlames(0.95, 1.55, 6); flames.position.y = Y + 0.16; g.add(flames);
   const ember = glow(1.5, '#ff6a20', 0.7); ember.position.y = Y + 0.3; g.add(ember);
   const halo = glow(26, '#ff9a48', 0.55); halo.position.y = Y + 0.8; g.add(halo);
+  fuse(g, (o) => o === flames || o === ember || o === halo);      // forty hoops and stones, drawn as three things
   Object.assign(g.userData, { flames, ember, halo, y: Y }); return g;
 }
 

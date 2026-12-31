@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { oneLook, settle, oneShadow } from './render/still.js';       // first: what has not moved is not worked out again
 import { SunRig } from './render/shadows.js';      // first: it changes three's light chunk
 import { Film } from './render/film.js';
 import { Environment } from './systems/environment.js';
@@ -130,6 +131,7 @@ async function build() {
   app.treehouse = new Treehouse(scene, app.terrain, app.colliders, app.lanternSpots);
   app.village = new Village(scene, app.terrain, app.colliders, app.lanternSpots);
   // the room inside the treehouse: furniture modelled in Unreal Engine (work/unreal/), loaded as one glTF
+  await app.treehouse.loadShell(loader).catch((e) => console.warn('the treehouse did not load', e));
   await app.treehouse.loadInterior(loader).catch((e) => console.warn('treehouse interior did not load', e));
   app.treehouse.onDoor = (open) => { if (open) audio.door(); };
   // the lantern works (Unreal) with its yard props (Blender), and the ridge trail with the lookout on its summit
@@ -287,7 +289,10 @@ async function build() {
   app.colliders.settle((x, z) => app.terrain.height(x, z));
   // prints, spray, snow banks, and snow and wet on whatever stands in the open
   app.tracks = new Tracks(renderer, app.terrain); app.kick = new Kick(scene, app.terrain); app.banks = new Banks(scene, app.terrain); app.lake.hiddenDuringReflection.push(app.kick.mesh, app.banks.group);
-  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app); app.life = new HomeLife(app, homeProps, kilim); app.camera = camera; app.places = new Places(app, audio); if (homeProps && app.factory.works) app.factory.dryingBoards(homeProps, app.life.mat); weather(outdoors);
+  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app);
+  // the mill's walls and floors, and the khata's: one shadow each. What turns, swings or comes and goes keeps its own
+  { const F = app.factory, P = F.parts || {}, K = app.khata; for (const [r, no] of [[F.root, [F.works?.root, F.leverArm, P.hh?.o, P.hm?.o]], [K.root, [K.wheel, K.sway, ...(K.doors || []).map((d) => d.piv)]]]) oneShadow(r, (o) => no.includes(o) || /lantern/i.test(o.name)); }
+  app.life = new HomeLife(app, homeProps, kilim); app.camera = camera; app.places = new Places(app, audio); if (homeProps && app.factory.works) app.factory.dryingBoards(homeProps, app.life.mat); weather(outdoors);
   app.activities = new Activities(app);
   app.routes = new Routes(app); app.routes.onArrive = (g, was) => { if (was) app.activities.toast(g.name.startsWith('Near') || g.name.startsWith('A spot') ? 'Here you are.' : `${g.name}. Here you are.`, 3); }; app.routes.onTake = () => app.activities.toast('You take it from here. F sends him on again.', 2.6);
   app.moves = new Moves(app);
@@ -351,7 +356,16 @@ let dofAmt = 0;
 const _dofFocus = new THREE.Vector3();
 
 // ---------------------------------------------------------------- frame
-const clock = new THREE.Timer();
+// How long the last picture stood. Taken from the screen's own clock (the time the browser hands to the frame), not from whenever this
+// script got its turn, and evened out: the eye sees an uneven step far sooner than a slow one. What is held back is paid out over
+// the next few frames, so time as a whole stays true.
+const pace = { last: 0, step: 1 / 60, owed: 0, raw: 0 };
+function evenStep(ts) {
+  const now = typeof ts === 'number' ? ts : performance.now(), raw = pace.raw = Math.max(0, (now - pace.last) / 1000); pace.last = now;
+  if (raw > 0.12) { pace.owed = 0; return Math.min(raw, 0.05); }
+  const r = Math.min(raw, 0.05); pace.step += (r - pace.step) * (Math.abs(r - pace.step) > pace.step * 0.6 ? 0.35 : 0.12); pace.owed += r - pace.step;
+  const pay = Math.max(-0.2, Math.min(0.2, pace.owed * 0.15 / pace.step)) * pace.step; pace.owed -= pay; return pace.step + pay;
+}
 const tmpV = new THREE.Vector3();
 const MOON_COL = new THREE.Color('#9fb0ff'), tmpC = new THREE.Color();
 const lampOrder = [];
@@ -490,10 +504,10 @@ function titleCamera(dt) {
   camera.lookAt(-38 + Math.sin(t * 0.025) * 6, 15, 36);
 }
 
-function frame() {
-  clock.update(); const rawDt = clock.getDelta();
+function frame(ts) {
+  const even = evenStep(ts), rawDt = pace.raw;
   if (fpsEl) renderer.info.reset();
-  const dt = params.has('fixed') ? (parseFloat(params.get('fixed')) || 1 / 30) : Math.min(rawDt, 0.05);
+  const dt = params.has('fixed') ? (parseFloat(params.get('fixed')) || 1 / 30) : even;
   if (frameCount > 30) adaptQuality(rawDt);
   env.update(dt);
   handleKeys(dt);
@@ -544,7 +558,7 @@ function frame() {
   app.shore?.update(env, dt, camera.position);
   app.village.update(env, dt);
   app.orchard.update(dt, env);
-  app.birds.update(dt, env, player.pos, player.w.speed);
+  app.birds.update(dt, env, player.pos, player.w.speed, camera.position);
   app.hummers?.update(dt, env, player.pos, camera.position);
   app.heron?.update(dt, player.pos, player.w.speed, camera.position);
   app.animals.update(dt, env, player, camera.position);
@@ -576,7 +590,7 @@ function frame() {
       l.position.copy(s);
       l.color.copy(s.color || app.LAMP_COL);
       const flick = s.day ? 1 : s.fire ? (s.flick || th.fireFlicker || 1) : 0.94 + 0.06 * Math.sin(env.elapsed * 9 + li * 2.1);
-      const lvl = s.day ? Math.max(0, 1 - 1.4 * env.lampFactor) * (1 - env.rain * 0.4) : s.fire ? 1 : 0.55 + 0.7 * env.lampFactor;
+      const lvl = s.day ? Math.max(0, 1 - 1.4 * env.lampFactor) * (1 - env.rain * 0.4) : s.fire ? 1 : 0.6 + 0.42 * env.lampFactor;
       l.intensity = s.indoor * lvl * inside * flick;
     }
   }
@@ -629,7 +643,7 @@ function frame() {
     if (!app.lensHeld) { film.dof.amount = dofAmt * dofAmt * (3 - 2 * dofAmt); film.dof.focus = pl ? camera.position.distanceTo(_dofFocus) : 5; }
   }
   app.story.pre(dt); app.rig?.update(dt); app.story.late(dt);
-  scene.updateMatrixWorld(); camera.updateMatrixWorld();
+  settle(scene); camera.updateMatrixWorld();
   film.floor = app.player ? app.player.pos.y : 0; film.blurK = 1 - 0.8 * (app.lighthouse?.towerW || 0) * app.cam.roomW;      // (walls an arm's length from the lens would smear)
   if (!window.__noRender) { scene.fog.density = 0.0002; app.lake.renderReflection(renderer, scene, camera); scene.fog.density = 1e-7; film.update(env, app.sky, app.lampLights, app.player?.pos); film.render(dt); }
   fpsAcc += rawDt; fpsN++; window.__frames = frameCount;
@@ -669,7 +683,7 @@ function enterPlay() {
   canvas.focus();
 }
 
-await build();
+await build(); oneLook(scene);
 const resumed = loadGame();
 setInterval(saveGame, 20000);
 addEventListener('beforeunload', saveGame);
@@ -733,6 +747,7 @@ async function prewarm() {
     camera.quaternion.copy(q); camera.updateMatrixWorld(); film.dof.amount = d; film.hasPrev = m; for (const o of let_) o.frustumCulled = true;
   } catch (e) { console.warn('warm pictures', e); }
   singlePassGlass();   // models that arrived since the build
+  oneLook(scene);
   for (const o of hidden) o.visible = false;
 }
 if (!params.has('noprewarm')) await prewarm();

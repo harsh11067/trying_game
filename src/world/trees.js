@@ -2,6 +2,7 @@
 // One generator builds the cherry trees, the peach orchard, the shoreline sitting tree
 // and the giant treehouse tree.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/noise.js';
 
 const V3 = THREE.Vector3;
@@ -282,7 +283,7 @@ function tubeGeometry(branches, colorFn) {
     }
     for (let i = 0; i < b.pts.length - 1; i++) for (let k = 0; k < radial; k++) {
       const a = base + i * (radial + 1) + k, c = a + radial + 1;
-      idx.push(a, c, a + 1, a + 1, c, c + 1);
+      idx.push(a, a + 1, c, a + 1, c + 1, c);      // counter-clockwise from outside: the bark faces out
     }
   }
   const g = new THREE.BufferGeometry();
@@ -292,6 +293,28 @@ function tubeGeometry(branches, colorFn) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   return g;
+}
+
+// Where a trunk divides, its limbs grow out of one another. A tube for each leaves a cut stump with poles stuck in it, so the fork
+// is one skin instead: the distance to every limb there, blended (smooth minimum), and its zero surface walked cell by cell (surface nets).
+function forkGeometry(tree, centre, R, blend, cell, colorFn) {
+  const limbs = []; for (const b of tree.branches) { const cones = []; for (let i = 0; i < b.pts.length - 1; i++) { const p = b.pts[i], q = b.pts[i + 1]; const m = p.clone().lerp(q, 0.5); if (m.distanceTo(centre) < R + p.distanceTo(q) * 0.5 + b.radii[i]) { const d = q.clone().sub(p); cones.push({ p, d, l2: d.lengthSq(), r0: b.radii[i], r1: b.radii[i + 1] }); } } if (cones.length) limbs.push(cones); }
+  const n = Math.ceil(2 * R / cell) + 1, F = new Float32Array(n * n * n), at = (i, j, k) => (k * n + j) * n + i, o = centre.clone().subScalar((n - 1) * cell / 2), edge = (x, y, z) => { const t = Math.min(1, Math.max(0, (R - Math.hypot(x - centre.x, y - centre.y, z - centre.z)) / (R * 0.4))); return t * t * (3 - 2 * t); };
+  const field = (x, y, z) => {
+    const e = edge(x, y, z), k = blend * e + 1e-4; let d = 1e9;
+    for (const cones of limbs) { let s = 1e9; for (const c of cones) { const ax = x - c.p.x, ay = y - c.p.y, az = z - c.p.z, t = Math.min(1, Math.max(0, (ax * c.d.x + ay * c.d.y + az * c.d.z) / c.l2)), q = Math.hypot(ax - c.d.x * t, ay - c.d.y * t, az - c.d.z * t) - (c.r0 + (c.r1 - c.r0) * t) * 1.02; if (q < s) s = q; } const h = Math.max(k - Math.abs(d - s), 0) / k; d = Math.min(d, s) - h * h * k * 0.25; }
+    const ang = Math.atan2(z - centre.z, x - centre.x); return d - 0.03 * e * (Math.sin(ang * 5 + y * 1.3) + 0.6 * Math.sin(ang * 9 - y * 2.1)) + (1 - e) * 0.16;    // it sinks into the plain limbs where it ends
+  };
+  for (let k = 0; k < n; k++) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) F[at(i, j, k)] = field(o.x + i * cell, o.y + j * cell, o.z + k * cell);
+  const V = new Int32Array(n * n * n).fill(-1), pos = [], idx = [], C = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], E = []; for (let a = 0; a < 8; a++) for (const b of [1, 2, 4]) if (!(a & b)) E.push([a, a | b]);
+  for (let k = 0; k < n - 1; k++) for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { let x = 0, y = 0, z = 0, c = 0; const f = C.map(([a, b, d]) => F[at(i + a, j + b, k + d)]); for (const [a, b] of E) { if ((f[a] < 0) === (f[b] < 0)) continue; const t = f[a] / (f[a] - f[b]); x += C[a][0] + (C[b][0] - C[a][0]) * t; y += C[a][1] + (C[b][1] - C[a][1]) * t; z += C[a][2] + (C[b][2] - C[a][2]) * t; c++; } if (!c) continue; V[at(i, j, k)] = pos.length / 3; pos.push(o.x + (i + x / c) * cell, o.y + (j + y / c) * cell, o.z + (k + z / c) * cell); }
+  const quad = (a, b, c, d, flip) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; if (flip) idx.push(a, c, b, a, d, c); else idx.push(a, b, c, a, c, d); };
+  for (let k = 1; k < n - 1; k++) for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const f = F[at(i, j, k)] < 0; if (f !== F[at(i + 1, j, k)] < 0) quad(V[at(i, j - 1, k - 1)], V[at(i, j, k - 1)], V[at(i, j, k)], V[at(i, j - 1, k)], !f); if (f !== F[at(i, j + 1, k)] < 0) quad(V[at(i - 1, j, k - 1)], V[at(i, j, k - 1)], V[at(i, j, k)], V[at(i - 1, j, k)], f); if (f !== F[at(i, j, k + 1)] < 0) quad(V[at(i - 1, j - 1, k)], V[at(i, j - 1, k)], V[at(i, j, k)], V[at(i - 1, j, k)], !f); }
+  // normals from the field itself; bark wrapped round the trunk's axis (the seam doubled), as on the trunk below
+  const N = pos.length / 3, nor = [], uv = [], col = [], c = colorFn(0, 0.8), turns = Math.max(1, Math.round(tree.branches[0].radii.at(-2) * 6)), h = cell * 0.5;
+  for (let i = 0; i < N; i++) { const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], g = new V3(field(x + h, y, z) - field(x - h, y, z), field(x, y + h, z) - field(x, y - h, z), field(x, y, z + h) - field(x, y, z - h)).normalize(); nor.push(g.x, g.y, g.z); uv.push((Math.atan2(z - centre.z, x - centre.x) / 6.28318 + 0.5) * turns, y * 0.6); col.push(c.r, c.g, c.b); }
+  const twin = new Map(); for (let t = 0; t < idx.length; t += 3) { const u = [0, 1, 2].map((q) => uv[idx[t + q] * 2]); if (Math.max(...u) - Math.min(...u) < turns * 0.5) continue; for (let q = 0; q < 3; q++) { const v = idx[t + q]; if (uv[v * 2] > turns * 0.5) continue; let w = twin.get(v); if (w === undefined) { w = pos.length / 3; twin.set(v, w); pos.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]); nor.push(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2]); uv.push(uv[v * 2] + turns, uv[v * 2 + 1]); col.push(c.r, c.g, c.b); } idx[t + q] = w; } }
+  const g = new THREE.BufferGeometry(); for (const [k, a, s] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['color', col, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, s)); g.setIndex(idx); return g;
 }
 
 function canopyGeometry(tree, center) {
@@ -333,6 +356,7 @@ export function makeBlossomTree(seed, opts = {}) {
   const colorFn = (depth, t) => barkCol.clone().multiplyScalar(0.75 + 0.25 * Math.min(1, depth * 0.3 + t * 0.2));
   const bark = new THREE.Mesh(tubeGeometry(tree.branches, colorFn), opts.barkMaterial || barkMaterial());
   bark.castShadow = true; bark.receiveShadow = true;
+  if (opts.fork) { const t = tree.branches[0].pts, top = t[t.length - 1].clone(); top.y += opts.fork.up || 0; bark.geometry = mergeGeometries([bark.geometry, forkGeometry(tree, top, opts.fork.R, opts.fork.blend, opts.fork.cell, colorFn)]); }
   // canopy centre = average of tips
   const center = new V3();
   for (const t of tree.tips) center.add(t.p);

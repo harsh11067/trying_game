@@ -9,7 +9,7 @@
 import { trackU, GLSL_TRACKS, GLSL_SNOW } from '../render/ground.js';
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { LAKE, WATER_LEVEL, lakeDist, PLAY_CENTER } from './layout.js';
+import { LAKE, WATER_LEVEL, lakeDist, coastDist, PLAY_CENTER } from './layout.js';
 import { GLSL_NOISE, mulberry32 } from '../core/noise.js';
 import { MAP_ORIGIN, MAP_SIZE } from './terrain.js';
 import { Ocean, TILES } from '../sim/ocean.js';
@@ -303,13 +303,26 @@ export class Lake {
     // as Reflector does by default: a nested render gets its own lighting state, and its version number never
     // matched the main one, so every lit material went through the whole shader look-up again on every pass.
     const orig = this.mirror.onBeforeRender.bind(this.mirror), grab = new SceneGrab();
+    // Is any water to be seen at all? The card itself is asked (an occlusion query round the lake's own drawing; the answer comes a
+    // frame or two later). In the wood, indoors, behind the mill, the whole mirrored valley need not be drawn; far from the shore every
+    // second picture will do, since what lies in the mirror is looked up from where it was drawn.
+    const gl = renderer.getContext(), eye = this.eye = { seen: true, asked: null, open: false, n: 0, hold: 8, p: new THREE.Vector3(), q: new THREE.Quaternion() };
+    const ask = () => { if (eye.asked || eye.open || gl.getQuery(gl.ANY_SAMPLES_PASSED, gl.CURRENT_QUERY)) return; eye.asked = gl.createQuery(); gl.beginQuery(gl.ANY_SAMPLES_PASSED, eye.asked); eye.open = true; };
+    this.mirror.onAfterRender = () => { if (eye.open) { gl.endQuery(gl.ANY_SAMPLES_PASSED); eye.open = false; } };
     this.mirror.onBeforeRender = (r, s, c) => {
-      const g = grab.take(r), u = this.u; u.uHasScene.value = g ? 1 : 0; if (!g) return;
+      if (!eye.seen) { this.u.uHasScene.value = 0; this.mirror.material.uniformsNeedUpdate = true; ask(); return; }
+      const g = grab.take(r), u = this.u; u.uHasScene.value = g ? 1 : 0; if (!g) return; ask();
       u.tScene.value = g.texture; u.tDepth.value = g.depthTexture; u.uRes.value.set(g.width, g.height);
       u.uIVP.value.multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse); this.mirror.material.uniformsNeedUpdate = true;
     };
     this.renderReflection = (r, s, c) => {
       if (!this.mirror.visible) return;
+      if (eye.asked && !eye.open && gl.getQueryParameter(eye.asked, gl.QUERY_RESULT_AVAILABLE)) { const y = !!gl.getQueryParameter(eye.asked, gl.QUERY_RESULT); gl.deleteQuery(eye.asked); eye.asked = null; eye.seen = y || eye.hold > 0; }
+      // a cut to somewhere else: look first, ask later
+      const cut = eye.p.distanceToSquared(c.position) > 16 || Math.abs(eye.q.dot(c.quaternion)) < 0.985; eye.p.copy(c.position); eye.q.copy(c.quaternion); if (cut) { eye.hold = 8; eye.seen = true; } else if (eye.hold > 0) eye.hold--;
+      this.mirror.position.x = c.position.x; this.mirror.position.z = c.position.z;
+      const off = Math.min((lakeDist(c.position.x, c.position.z) - 1) * 60, coastDist(c.position.x, c.position.z)) + Math.max(0, c.position.y - WATER_LEVEL - 6); eye.n++;
+      if (!cut && (eye.seen ? off > 40 && eye.n % 2 : eye.n % 10)) { this.mirror.updateMatrixWorld(true); return; }
       this.mirror.position.x = c.position.x; this.mirror.position.z = c.position.z; this.mirror.updateMatrixWorld(true);
       const hid = [];
       // entries are objects, or functions giving a list (things that come and go: the animals, the tower's inner parts)

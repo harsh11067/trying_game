@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mulberry32 } from '../core/noise.js';
+import { oneSkin, takesRoom } from '../render/still.js';
 
 const V = THREE.Vector3;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -125,7 +126,7 @@ export class Birds {
         const holder = new THREE.Group();
         model.scale.setScalar(scale);
         model.position.y = -box.min.y * scale;
-        holder.add(model);
+        holder.add(model); oneSkin(holder);
         scene.add(holder);
         const mixer = new THREE.AnimationMixer(model);
         const acts = {
@@ -185,7 +186,7 @@ export class Birds {
     }
   }
 
-  update(dt, env, playerPos, playerSpeed) {
+  update(dt, env, playerPos, playerSpeed, eye = playerPos) {
     // flocks
     this.flockU.uTime.value = env.elapsed;
     const t = env.elapsed;
@@ -204,7 +205,8 @@ export class Birds {
 
     // robins
     for (const r of this.robins) {
-      r.mixer.update(dt);
+      // four hundred bones in a bird a hand long: only worth it where it can be seen
+      const far = r.holder.position.distanceToSquared(eye); r.owed = (r.owed || 0) + dt; if (far < 26 * 26 || (far < 90 * 90 && r.owed > 0.09)) { r.mixer.update(r.owed); r.owed = 0; r.holder._still = 0; } else r.holder._still = 99;
       r.t += dt;
       const pos = r.holder.position;
       if (r.state === 'fly') {
@@ -230,7 +232,7 @@ export class Birds {
         else if (!isSeatPerch && r.t > 14 && this.rnd() < dt * 0.05) this.flyTo(r, this.randomPerch(pos, 80, r.perch));
       }
       r.holder.rotation.y = r.yaw;
-      r.holder.visible = env.nightFactor < 0.85 || r.state === 'perch';
+      takesRoom(r.holder, 0.06, 0.32); r.holder.visible = far < 90 * 90 && (env.nightFactor < 0.85 || r.state === 'perch');
     }
   }
 

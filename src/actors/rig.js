@@ -63,6 +63,18 @@ function heroMaterial(m, k) {
   m.customProgramCacheKey = () => 'hero' + cloth;
 }
 
+// Hair, beard and moustache came as one mesh of some twelve hundred little cards. The ones that sit in front of his ears and
+// below the cheekbones are the beard: they are left out, and the hair stays. (bind pose, metres, face toward +z)
+function shave(geo) {
+  if (!geo.index || geo.userData.shaved) return; geo.userData.shaved = true;
+  const P = geo.attributes.position, ix = geo.index.array, up = new Map(), at = new Map(), id = (i) => { const k = `${Math.round(P.getX(i) * 1e4)},${Math.round(P.getY(i) * 1e4)},${Math.round(P.getZ(i) * 1e4)}`; let j = at.get(k); if (j === undefined) { at.set(k, j = i); up.set(i, i); } return j; };
+  const find = (i) => { while (up.get(i) !== i) { up.set(i, up.get(up.get(i))); i = up.get(i); } return i; }, sum = new Map(), keep = [];
+  for (let t = 0; t < ix.length; t += 3) { const a = find(id(ix[t])); up.set(find(id(ix[t + 1])), a); up.set(find(id(ix[t + 2])), a); }
+  for (let t = 0; t < ix.length; t++) { const r = find(id(ix[t])); let q = sum.get(r); if (!q) sum.set(r, q = [0, 0, 0]); q[0]++; q[1] += P.getY(ix[t]); q[2] += P.getZ(ix[t]); }
+  for (let t = 0; t < ix.length; t += 3) { const [n, y, z] = sum.get(find(id(ix[t]))); if (!(z / n > 0.012 && y / n < 1.545)) keep.push(ix[t], ix[t + 1], ix[t + 2]); }
+  if (keep.length > 300) geo.setIndex(keep);
+}
+
 export class CharacterRig {
   // url: the rigged GLB; opts.look: a GLB whose materials (by name) dress it; opts.player: for root motion
   constructor(scene, loader, wanderer, url, opts = {}) {
@@ -83,7 +95,7 @@ export class CharacterRig {
           // hair and beard cards: alpha-tested, two-sided; leather and cloth are not metal
           // (it came as a blended material, which writes no depth: once opaque, his own skin was painted over his beard and only
           // scraps of it showed behind the jaw. Hair is not metal either: it shone like tin)
-          if (/moustache|beard|hair/i.test(m.name)) { m.alphaTest = 0.35; m.transparent = false; m.depthWrite = true; m.side = THREE.DoubleSide; m.alphaToCoverage = true; m.metalness = 0; m.metalnessMap = null; m.roughness = 0.62; m.specularIntensity = 0.45; }
+          if (/moustache|beard|hair/i.test(m.name)) { shave(o.geometry); m.alphaTest = 0.35; m.transparent = false; m.depthWrite = true; m.side = THREE.DoubleSide; m.alphaToCoverage = true; m.metalness = 0; m.metalnessMap = null; m.roughness = 0.62; m.specularIntensity = 0.45; }
           if (/yeux/i.test(m.name)) { m.roughness = 0.12; m.color.setRGB(0.66, 0.62, 0.6); }      // (an eye is wet, and lies in the shade of its lid)
           if (m.metalnessMap || m.metalness > 0.5) m.metalness = Math.min(m.metalness, 0.25);
           m.envMapIntensity = 1; o.geometry.computeBoundingBox(); const bs = o.geometry.boundingBox.getSize(new THREE.Vector3()); heroMaterial(m, 1.83 / Math.max(bs.x, bs.y, bs.z));
@@ -369,6 +381,13 @@ export class CharacterRig {
     const q = this._bq ||= new Q(), pw = this._bp ||= new Q(), bw = this._bb ||= new Q(), ax = this._bx ||= new V();
     const turn = (bone, x, y, z, a) => { if (!bone || Math.abs(a) < 0.002) return; ax.set(x, y, z).applyQuaternion(this.model.quaternion); this.rt._wq(bone.parent, pw); this.rt._wq(bone, bw); q.setFromAxisAngle(ax, a).multiply(bw); bone.quaternion.copy(pw.invert().multiply(q)); bone.updateWorldMatrix(false, true); };
     turn(b.spine, 1, 0, 0, B.p * 0.6); turn(b.chest, 1, 0, 0, B.p * 0.4); turn(b.spine, 0, 0, 1, B.r); turn(b.neck, 1, 0, 0, -B.p * 0.7); turn(b.neck, 0, 1, 0, B.h * 0.45); turn(b.head, 0, 1, 0, B.h * 0.55);
+    // Fitted to this skeleton his neck tips his face to the sky. In his own (procedural) stance he looks exactly where that body looks;
+    // in the captured clips the slow part of the tilt is taken out, so that every nod and glance on top of it stays.
+    if (b.neck && this.rt.gaze) {
+      const g = this._bg ||= new V(), pitch = (v) => Math.asin(Math.max(-1, Math.min(1, v.normalize().y))), up = pitch(g.copy(this.rt.gaze).applyQuaternion(this.rt._wq(b.head, bw))), mean = pitch(g.set(0, 0, 1).applyQuaternion(this.rt._wq(w.head, bw)));
+      B.up = B.up === undefined ? up : B.up + (up - B.up) * Math.min(1, dt * 1.4); const on = own && !w.air && (w.mode === 'move' || w.mode === 'idle') ? 1 : 0; B.lv = (B.lv || 0) + (on - (B.lv || 0)) * Math.min(1, dt * 4);
+      const c = ((up - mean) * (1 - k) + (B.up + 0.035) * k) * B.lv, m = Math.max(-0.12, Math.min(0.6, c)); this.chin = up - m; turn(b.neck, 1, 0, 0, m * 0.45); turn(b.head, 1, 0, 0, m * 0.55);
+    }
   }
 
   // The feet, last of all. While he walks, the captured stride is stretched to the ground he really covers (so a planted foot

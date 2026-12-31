@@ -100,6 +100,7 @@ export class HumanRetarget {
     // model at the origin, upright, unscaled
     model.position.set(0, 0, 0); model.quaternion.identity(); model.scale.set(1, 1, 1);
     model.updateMatrixWorld(true);
+    this.gaze = new V(0, 0, 1).applyQuaternion(this._wq(this.bones.head, new Q()).invert());      // straight ahead, as his head bone knows it
     // scale so the target leg (hip → ankle) matches the Wanderer's
     const b = this.bones;
     const legT = this._wp(b.hipL).distanceTo(this._wp(b.kneeL)) + this._wp(b.kneeL).distanceTo(this._wp(b.ankleL));

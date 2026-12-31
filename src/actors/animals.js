@@ -7,6 +7,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mulberry32, damp, dampAngle } from '../core/noise.js';
 import { WATER_LEVEL, TREEHOUSE, LIGHTHOUSE } from '../world/layout.js';
 import { QuadGait, RIGS } from './quadgait.js';
+import { oneSkin, smooth, takesRoom } from '../render/still.js';
 
 const V = THREE.Vector3;
 
@@ -71,6 +72,8 @@ export class Animals {
         }
       }
     });
+    if (sp === 'deer' || sp === 'stag') model.traverse((o) => { if (o.isMesh) smooth(o.geometry); });      // (modelled in flat facets)
+    oneSkin(holder);
     const a = {
       sp, S, holder, model, home: new V(x, 0, z), homeR, pos: new V(x, 0, z), yaw: this.rnd() * 6.28,
       speed: 0, target: null, state: 'idle', t: this.rnd() * 5, wait: 4 + this.rnd() * 10, phase: this.rnd() * 6,
@@ -229,7 +232,7 @@ export class Animals {
       if (a.sp === 'cow' && dCam < 70 && Math.random() < dt / 45) this.onMoo?.(a, dCam);
       // skip animating far-away animals (but keep them moving)
       const animate = dCam < 160;
-      a.holder.visible = dCam < 700;
+      a.holder.visible = dCam < 700; if (a.holder.visible) takesRoom(a.holder, a.height * 0.5, S.length * 0.75 + a.height * 0.6);
       if (!animate) { if (a.gait) a.gait.stale = true; continue; }
       if (S.clips) {
         let name = a.speed > S.run * 0.7 || (!a.acts.Trot && a.speed > S.walk * 1.6) ? 'Gallop' : a.speed > S.walk * 1.6 ? 'Trot' : a.speed > 0.15 ? 'Walk' : (a.t % 20 < 12 ? 'Eating' : 'Idle');

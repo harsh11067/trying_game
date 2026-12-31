@@ -32,7 +32,7 @@ export class FarCull {
     const items = [];
     for (const r of roots) r.traverse((o) => {
       if (!(o.isMesh || o.isPoints) || !o.geometry || !o.layers.isEnabled(0) || FarCull.glows(o.material)) return;
-      let bs;
+      let bs; if (o.isSkinnedMesh) return;      // (living things say for themselves how big they are: render/still.js takesRoom)
       if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere(); bs = o.boundingSphere; }
       else { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); bs = o.geometry.boundingSphere; }
       if (!bs || !(bs.radius > 0)) return;

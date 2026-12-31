@@ -1,0 +1,3 @@
+// puts the repainted skin back into the hero's file (cowboy.glb).  node work/shave_face.mjs head.jpg
+import fs from 'node:fs'; import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+const F = 'public/models/cowboy.glb', io = new NodeIO().registerExtensions(ALL_EXTENSIONS), d = await io.read(F), t = d.getRoot().listMaterials().find((m) => m.getName().startsWith('T')).getBaseColorTexture(); console.log(t.getName(), t.getSize(), (t.getImage().length / 1024) | 0, 'KB →'); t.setImage(fs.readFileSync(process.argv[2])).setMimeType('image/jpeg'); await io.write(F, d); console.log(d.getRoot().listTextures().length, 'textures', (fs.statSync(F).size / 1024) | 0, 'KB file');
