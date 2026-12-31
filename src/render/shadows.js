@@ -13,6 +13,22 @@ export const NEAR_W = 120, FAR_W = 520, DEPTH = 700;      // metres across, and 
 // takes half a minute. textureGrad says the same thing and turns into the plain one.
 const SMAP = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent) ? 'textureGrad(m, c, vec2(0.0), vec2(0.0))' : 'textureLod(m, c, 0.0)';
 
+// Four neighbouring pixels each take their own few samples of a soft shadow and then share them. They can only speak through dFdx and
+// dFdy, and drivers differ: some give each row and column its own difference, some (Direct3D, so most Windows machines) give all four
+// the same one. Asked once, on a scrap of canvas.
+const COARSE = (() => {
+  try {
+    const g = document.createElement('canvas').getContext('webgl2'), p = g.createProgram(), mk = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); g.attachShader(p, o); };
+    mk(g.VERTEX_SHADER, '#version 300 es\nvoid main(){ gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }');
+    mk(g.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; out vec4 o; void main(){ vec2 f = mod(floor(gl_FragCoord.xy), 2.0); float v = f.x < 0.5 ? (f.y < 0.5 ? 0.1 : 0.2) : (f.y < 0.5 ? 0.4 : 0.9); o = vec4(abs(dFdx(v)), abs(dFdy(v)), 0, 1); }');
+    g.linkProgram(p); g.useProgram(p); const t = g.createTexture(), f = g.createFramebuffer(); g.bindTexture(g.TEXTURE_2D, t); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 8, 8); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0); g.viewport(0, 0, 8, 8); g.drawArrays(g.TRIANGLES, 0, 3);
+    const b = new Uint8Array(256), near = (a, v) => Math.abs(a / 255 - v) < 0.02; g.readPixels(0, 0, 8, 8, g.RGBA, g.UNSIGNED_BYTE, b); const at = (x, y) => (y * 8 + x) * 4; g.getExtension('WEBGL_lose_context')?.loseContext();
+    return near(b[at(3, 3)], 0.3) && near(b[at(3, 3) + 1], 0.1);
+  } catch (e) { return false; }
+})();
+export const GLSL_SHARE = COARSE ? /* glsl */`
+  float quadShare(float v){ vec2 q = mod(floor(gl_FragCoord.xy), 2.0); float o = q.x + q.y < 0.5 ? 1.0 : 0.0, w = v * (1.0 - o); return clamp(mix((dFdx(w) + dFdy(w) - dFdx(v * o)) / 3.0, v, 0.25), 0.0, 1.0); }` : /* glsl */`
+  float quadShare(float v){ vec2 q = mod(floor(gl_FragCoord.xy), 2.0) - 0.5; v -= q.x * dFdx(v); v -= q.y * dFdy(v); return clamp(v, 0.0, 1.0); }`;
 export const GLSL_SUNSHADE = /* glsl */`
   float ssHash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float ssNoise(vec2 p){ vec2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f); return mix(mix(ssHash(i), ssHash(i + vec2(1, 0)), f.x), mix(ssHash(i + vec2(0, 1)), ssHash(i + vec2(1, 1)), f.x), f.y); }
@@ -47,7 +63,7 @@ export const GLSL_SUNSHADE = /* glsl */`
 `;
 
 const C = THREE.ShaderChunk;
-C.shadowmap_pars_fragment = C.shadowmap_pars_fragment + '\n' + GLSL_SUNSHADE;
+C.shadowmap_pars_fragment = C.shadowmap_pars_fragment + '\n' + GLSL_SHARE + '\n' + GLSL_SUNSHADE;
 {
   const a = C.lights_fragment_begin.indexOf('#pragma unroll_loop_start', C.lights_fragment_begin.indexOf('DirectionalLight directionalLight;')), e = '#pragma unroll_loop_end', b = C.lights_fragment_begin.indexOf(e, a) + e.length;
   if (a < 0 || b < a) console.warn('shadows: three has changed its light chunk');
@@ -64,7 +80,7 @@ C.shadowmap_pars_fragment = C.shadowmap_pars_fragment + '\n' + GLSL_SUNSHADE;
 			sunLit = ssK > 0.0 ? ssN : 1.0;
 			if ( ssK < 1.0 ) sunLit = mix( farShade( directionalShadowMap[ 1 ], sc1, ssPhi ), sunLit, ssK );
 		}
-		{ vec2 q = mod( floor( gl_FragCoord.xy ), 2.0 ) - 0.5; sunLit -= q.x * dFdx( sunLit ); sunLit -= q.y * dFdy( sunLit ); sunLit = clamp( sunLit, 0.0, 1.0 ); }      // four neighbours share their samples: soft edges without the stipple
+		sunLit = quadShare( sunLit );      // soft edges without the stipple
 		sunLit *= cloudShade( sc1.xy, directionalLights[ 1 ].color );
 	}
 	#endif

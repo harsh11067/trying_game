@@ -52,7 +52,8 @@ if (process.env.PART !== '2') {
     map: a.panels.map.open, moves: a.moves.open, about: a.panels.about.open, music: a.panels.music.open,
     help: document.getElementById('help')?.classList.contains('hidden'), rain: a.env.forcedWeather, season: a.env.seasonName,
     muted: a.audio.muted, lying: a.activities.isLying, inside: a.treehouse.isInside(a.player.pos), speed: a.panels.settings.timeSpeed, active: a.activities.active?.kind ?? null }; });
-  const key = async (k, wait = 500) => { await page.keyboard.press(k); await page.waitForTimeout(wait); return state(); };
+  const key = async (k, wait = 500) => { await page.keyboard.press(k); await page.waitForTimeout(wait); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));      
+    /* (keys are read once a frame: a slow frame must not be overtaken by the next key) */ return state(); };
   let s = await key('n', 1500); check('keys', 'N opens the map', s.map); s = await key('Escape'); check('keys', 'Esc closes the map', !s.map);
   s = await key('g'); check('keys', 'G opens the moves list', s.moves); s = await key('Escape'); check('keys', 'Esc closes the moves list', !s.moves);
   s = await key('b'); check('keys', 'B opens about & credits', s.about); s = await key('Escape'); check('keys', 'Esc closes about', !s.about);

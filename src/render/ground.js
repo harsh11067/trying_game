@@ -107,6 +107,7 @@ export function weather(roots) {
     for (const m of [].concat(o.material)) {
       if (!m.isMeshStandardMaterial || m.transparent || m.userData.noWeather || done.has(m)) continue; done.add(m); count++;
       const inner = m.onBeforeCompile, key = m.customProgramCacheKey(); if (/uSnow/.test(inner.toString())) continue;      // it has its own snow
+      const steep = m.userData.steep ? ` - ${m.userData.steep.toFixed(2)}` : '';      // bark and the like: snow lies only where it is nearly flat
       m.onBeforeCompile = function (sh, r) {
         inner.call(this, sh, r); Object.assign(sh.uniforms, weatherU);
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWxP, vWxN;').replace('#include <fog_vertex>', `#include <fog_vertex>
@@ -117,7 +118,7 @@ export function weather(roots) {
             vWxP = (modelMatrix * q).xyz; vWxN = normalize(mat3(modelMatrix) * n); }`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWxP, vWxN; uniform float uWxSnow, uWxWet; uniform sampler2D uWxCover; ${GLSL_SNOW}${COVERED}`)
           .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-            float wxS = 0.0; if (uWxSnow + uWxWet > 0.004) { float wo = wxOpen(vWxP), wn = gvN3(vWxP * 2.1) * 0.6 + gvN3(vWxP * 7.0) * 0.4, wu = normalize(vWxN).y * (gl_FrontFacing ? 1.0 : -1.0);
+            float wxS = 0.0; if (uWxSnow + uWxWet > 0.004) { float wo = wxOpen(vWxP), wn = gvN3(vWxP * 2.1) * 0.6 + gvN3(vWxP * 7.0) * 0.4, wu = normalize(vWxN).y * (gl_FrontFacing ? 1.0 : -1.0)${steep};
               wxS = wo * smoothstep(1.12 - uWxSnow, 1.32 - uWxSnow, wu * 0.72 + wn * 0.62 - 0.05) * smoothstep(0.12, 0.46, wu + (wn - 0.5) * 0.25); diffuseColor.rgb = mix(diffuseColor.rgb, snowCol(0.3 + wn * 0.5), wxS); roughnessFactor = mix(roughnessFactor, 0.92, wxS);
               float ww = uWxWet * wo * (1.0 - wxS) * smoothstep(-0.4, 0.4, wu); diffuseColor.rgb *= 1.0 - 0.34 * ww; roughnessFactor = mix(roughnessFactor, 0.28, ww * 0.75); }`)
           .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - wxS;')
@@ -125,7 +126,7 @@ export function weather(roots) {
             if (wxS > 0.01) { float wd = length(vViewPosition); vec2 wq = vWxP.xz * 1.6; float wh = gvN(wq * 1.9), wg = smoothstep(9.0, 2.0, wd) * 0.4; vec3 wt = vec3((wh - gvN(wq * 1.9 + vec2(0.3, 0.0))) * 1.1 + (gvN(wq * 38.0) - 0.5) * wg, 0.0, (wh - gvN(wq * 1.9 + vec2(0.0, 0.3))) * 1.1 + (gvN(wq * 38.0 + 17.0) - 0.5) * wg); normal = normalize(mix(normal, normalize(vNormal * (gl_FrontFacing ? 1.0 : -1.0)) + (viewMatrix * vec4(wt.x, 0.35, wt.z, 0.0)).xyz * 0.45, wxS)); }`)
           .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#if NUM_DIR_LIGHTS > 0\n' + GLSL_SNOWLIGHT.replace('SNOW_K', 'wxS').replace('SNOW_THIN', '0.25').replace(/SNOW_P/g, 'vWxP.xz') + '#endif\n');
       };
-      m.customProgramCacheKey = () => key + '|weather'; m.needsUpdate = true;
+      m.customProgramCacheKey = () => key + '|weather' + steep; m.needsUpdate = true;
     }
   });
   return count;

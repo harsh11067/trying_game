@@ -41,6 +41,7 @@ export class Cinema {
   }
 
   cutTo(i) {
+    this.app.audio.cut?.();
     const a = this.app, env = a.env, prev = this.shot; prev?.exit?.(a, this);
     const s = this.shot = this.film.shots[i]; this.i = i; this.t = 0; this.T = 0; this.said = -1; const { L, dur } = this.time(s); this.L = L; this.dur = dur;
     const E = s.env; this.settle = 0;

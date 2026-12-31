@@ -2,7 +2,7 @@
 // Add one entry per asset as it goes in: { what, who, license, link?, note?, kind? }.
 // kind groups the About list: 'model' (default when omitted), 'sound', 'font' or 'library'.
 // Everything not listed here (terrain, sky, water, trees, treehouse, village, the wanderer,
-// all sound and music) is made procedurally in code for this project.
+// the music and the sounds that no recording covers) is made procedurally in code for this project.
 export const CREDITS = [
   { what: 'Realistic cow', who: 'iRahulRajput', license: 'CC-BY 4.0' },
   { what: 'Painted horse (rigged)', who: 'Sketchfab upload — author to be confirmed', license: '' },
@@ -23,6 +23,16 @@ export const CREDITS = [
   { what: "Surfaces: sand, trail, rock face, forest floor, plaster, floorboards, planks, beams", who: "Poly Haven: Amal Kumar, Charlotte Baglioni, Dario Barresi, Jenelle van Heerden, Rico Cilliers, Rob Tuytel", license: 'CC0', link: 'https://polyhaven.com' },
   { what: 'Worn surfaces of the works, the lighthouse and the houses: brick, rusted and plate iron, flagstones, old boards and timber, lime plaster, field stone, slates, peeling paint', who: 'Poly Haven: Amal Kumar, Charlotte Baglioni, Dario Barresi, Dimitrios Savva, Rico Cilliers, Rob Tuytel', license: 'CC0', link: 'https://polyhaven.com/textures', note: 'laid over the buildings in the shader, with soot, damp, rain runs and dust on top' },
   { what: 'Wall clocks, washing, rug, sheepskin and paper-drying boards', who: 'modelled for this project in Blender 5.3 (the washing let fall with its cloth solver)', license: '—' },
+  { kind: 'sound', what: 'Wind in pines, by a lake', who: 'Moonlight Dancer', license: 'CC0', link: 'https://freesound.org/s/264083/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Open wind and winter gusts', who: 'WhiteNoiseSleeper', license: 'CC0', link: 'https://freesound.org/s/725604/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Wind in leaves, and the tree house’s creaking boards (“TreeHouseDuringWindStorm”)', who: 'daveincamas', license: 'CC-BY 4.0', link: 'https://freesound.org/s/62056/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Birds by day (“Rocky Mountain outdoors, wind and birds”)', who: 'petebuchwald', license: 'CC0', link: 'https://freesound.org/s/288899/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Summer meadow', who: 'TRP', license: 'CC0', link: 'https://freesound.org/s/717573/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Autumn crickets, and a far-off cow (“Barred owls, cow, wind, & fall field crickets”)', who: 'naturenutt', license: 'CC-BY 4.0', link: 'https://freesound.org/s/216135/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Sea and lake water (“Sea, Bogatell dock”)', who: 'mcarrillomoreno', license: 'CC0', link: 'https://freesound.org/s/548274/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Steps on a dusty road', who: 'tec_studio', license: 'CC-BY 4.0', link: 'https://freesound.org/s/362137/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Steps on stone', who: 'Dengue800', license: 'CC0', link: 'https://freesound.org/s/738035/', note: 'cut, filtered and levelled' },
+  { kind: 'sound', what: 'Dawn chorus, rain and thunder, a forest stream, mountain evening, tawny owl, horse, falling stones, and steps in leaves, grass, gravel, mud and on boards', who: 'Joseph Sardin, BigSoundBank.com', license: 'CC0', link: 'https://bigsoundbank.com/', note: 'cut, filtered and levelled' },
   { kind: 'font', what: 'Shippori Mincho', who: 'FONTDASU (The Shippori Mincho Project Authors)', license: 'SIL OFL 1.1', link: 'https://github.com/fontdasu/ShipporiMincho' },
   { kind: 'font', what: 'Zen Kaku Gothic New', who: 'Yoshimichi Ohira', license: 'SIL OFL 1.1', link: 'https://github.com/googlefonts/zen-kakugothic' },
   { kind: 'library', what: 'three.js', who: 'three.js authors', license: 'MIT', link: 'https://threejs.org' },

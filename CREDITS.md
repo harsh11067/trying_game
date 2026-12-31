@@ -117,6 +117,26 @@ name.
 | Mesh | your own language (`mesh-lang.zip`) | MIT (a tool: `work/mesh/lake.world`, run by `work/ice_map.mjs`, works out where the lake freezes and thaws first; only the resulting picture ships) |
 | glTF Transform, FBX2glTF | their authors | MIT / BSD (build tools) |
 
+## Recordings
+
+Real places, downloaded for this project. Each was cut, filtered, levelled and re-encoded by `work/build_sounds.py`; the originals are not in the
+repository (`/sound/` is git-ignored).
+
+| What it is in the game | Recorded by | Licence | From |
+| --- | --- | --- | --- |
+| Wind in pines, by a lake | Moonlight Dancer | CC0 1.0 | <https://freesound.org/s/264083/> |
+| Open wind and winter gusts | WhiteNoiseSleeper | CC0 1.0 | <https://freesound.org/s/725604/> |
+| Wind in leaves, and the tree house’s creaking boards (“TreeHouseDuringWindStorm”) | daveincamas | CC-BY 4.0 | <https://freesound.org/s/62056/> |
+| Birds by day (“Rocky Mountain outdoors, wind and birds”) | petebuchwald | CC0 1.0 | <https://freesound.org/s/288899/> |
+| Summer meadow | TRP | CC0 1.0 | <https://freesound.org/s/717573/> |
+| Autumn crickets, and a far-off cow (“Barred owls, cow, wind, & fall field crickets”) | naturenutt | CC-BY 4.0 | <https://freesound.org/s/216135/> |
+| Sea and lake water (“Sea, Bogatell dock”) | mcarrillomoreno | CC0 1.0 | <https://freesound.org/s/548274/> |
+| Steps on a dusty road | tec_studio | CC-BY 4.0 | <https://freesound.org/s/362137/> |
+| Steps on stone | Dengue800 | CC0 1.0 | <https://freesound.org/s/738035/> |
+| Dawn chorus, rain and thunder, a forest stream, mountain evening, tawny owl, horse, falling stones, and steps in leaves, grass, gravel, mud and on boards | Joseph Sardin, BigSoundBank.com | CC0 1.0 | <https://bigsoundbank.com/> |
+
+Two recordings that came with them are **not** used: `558659` (it mixes in non-commercial material) and `107625` (Sampling+ 1.0).
+
 ## Your own music
 
 The Spotify and YouTube players in the **P** panel are the services' official embeds. Nothing from
@@ -126,8 +146,9 @@ them is bundled. They load only when you paste a link, and their terms apply.
 
 Everything not listed above is generated procedurally: the terrain, sky, clouds, stars, lake and
 ice, grass and flowers, the blossom and fruit trees, the cedars' trunks, the treehouse, huts, lanterns, fence and dock, the
-wanderer and their animation, the birds' flocking, petals, rain, snow, smoke and fireflies. Every
-sound is synthesised too: wind, rain, water, birdsong, crickets, footsteps and the music.
+wanderer and their animation, the birds' flocking, petals, rain, snow, smoke and fireflies. The
+music is synthesised, and so is every sound that no recording covers: steps in snow, on iron and wool and in water, the machines, clocks
+and fires, frogs, cicadas and some of the birds.
 
 ## Open questions
 

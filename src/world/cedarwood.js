@@ -47,33 +47,16 @@ export function cedarSpots(terrain) {
   return out;
 }
 
-// bark: long stringy fibres of red-brown, peeling in strips, greyer where weathered
+// bark: long thin fibres of red-brown lying close together, all much of a tone, lifting in strips here and there, greyed by weather
 function barkTextures() {
-  const W = 256, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const g = cv.getContext('2d'), rnd = mulberry32(77);
-  g.fillStyle = '#6e4b3a'; g.fillRect(0, 0, W, H);
-  for (let i = 0; i < 900; i++) {
-    const x = rnd() * W, w = 1 + rnd() * 5, y0 = rnd() * H, len = 60 + rnd() * 380;
-    const t = rnd(), c = t < 0.3 ? [148, 104, 80] : t < 0.6 ? [92, 60, 44] : t < 0.85 ? [60, 38, 28] : [150, 140, 128];
-    g.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},${0.25 + rnd() * 0.5})`; g.lineWidth = w;
-    g.beginPath(); g.moveTo(x, y0);
-    let xx = x;
-    for (let y = y0; y < y0 + len; y += 12) { xx += (rnd() - 0.5) * 2.2; g.lineTo(xx, y); }
-    g.stroke();
-    // wrap vertically so the strips tile
-    if (y0 + len > H) { g.beginPath(); g.moveTo(x, y0 - H); for (let y = y0 - H; y < y0 + len - H; y += 12) g.lineTo(x, y); g.stroke(); }
-  }
-  // dark furrows between the strips
-  for (let i = 0; i < 40; i++) {
-    const x = rnd() * W; g.strokeStyle = `rgba(25,14,10,${0.35 + rnd() * 0.35})`; g.lineWidth = 1 + rnd() * 2.5;
-    g.beginPath(); let xx = x; g.moveTo(x, 0); for (let y = 0; y <= H; y += 16) { xx += (rnd() - 0.5) * 3; g.lineTo(xx, y); } g.stroke();
-  }
-  const map = new THREE.CanvasTexture(cv);
-  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
-  // the bump: the same strips, luminance only
-  const bc = document.createElement('canvas'); bc.width = W; bc.height = H;
-  const bg = bc.getContext('2d'); bg.filter = 'grayscale(1) contrast(1.6)'; bg.drawImage(cv, 0, 0);
-  const bump = new THREE.CanvasTexture(bc); bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+  const W = 512, H = 1024, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), rnd = mulberry32(77); g.fillStyle = '#67493a'; g.fillRect(0, 0, W, H); g.lineCap = 'butt';
+  // (every stroke is drawn again one tile over wherever it runs off an edge)
+  const strand = (x, y0, len, w, col, wob) => { const P = []; let xx = x; for (let y = 0; y <= len; y += 14) { xx += (rnd() - 0.5) * wob; P.push(xx, y0 + y); } g.strokeStyle = col; g.lineWidth = w; for (const dx of x < 12 ? [0, W] : x > W - 12 ? [0, -W] : [0]) for (const dy of y0 + len > H ? [0, -H] : [0]) { g.beginPath(); g.moveTo(P[0] + dx, P[1] + dy); for (let i = 2; i < P.length; i += 2) g.lineTo(P[i] + dx, P[i + 1] + dy); g.stroke(); } };
+  for (let i = 0; i < 26; i++) strand(rnd() * W, rnd() * H, 400 + rnd() * 600, 18 + rnd() * 34, rnd() < 0.5 ? 'rgba(126,98,82,0.13)' : 'rgba(52,33,25,0.16)', 5);                    // broad bands, weathered and not
+  for (let i = 0; i < 3400; i++) { const t = rnd(), c = t < 0.34 ? [134, 98, 78] : t < 0.66 ? [92, 63, 49] : t < 0.88 ? [62, 42, 33] : [138, 126, 114]; strand(rnd() * W, rnd() * H, 70 + rnd() * 420, 0.7 + rnd() * rnd() * 3.4, `rgba(${c},${0.12 + rnd() * 0.24})`, 2.2); }
+  for (let i = 0; i < 230; i++) { const x = rnd() * W, y = rnd() * H, l = 60 + rnd() * 330, w = 0.8 + rnd() * 1.8; strand(x, y, l, w, `rgba(24,14,10,${0.3 + rnd() * 0.35})`, 2.6); if (rnd() < 0.5) strand(x + w + 0.8, y + 8, l * 0.8, 0.9, 'rgba(168,136,112,0.28)', 2.6); }      // the splits, and the lit edge of the strip that has lifted beside them
+  const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8;
+  const bc = document.createElement('canvas'); bc.width = W; bc.height = H; const bg = bc.getContext('2d'); bg.filter = 'grayscale(1) contrast(2.1)'; bg.drawImage(cv, 0, 0); const bump = new THREE.CanvasTexture(bc); bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.anisotropy = 4;
   return { map, bump };
 }
 
@@ -82,23 +65,21 @@ function foliageTexture() {
   const t = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/trees/fir.webp'); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
-// a fern frond: a tapering rachis with paired pinnae
+// a fern frond: paired leaflets along a rib, each cut into small lobes, longest a third of the way up
 function frondTexture() {
-  const W = 128, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const g = cv.getContext('2d'), rnd = mulberry32(42);
-  g.strokeStyle = '#3c5a22'; g.lineWidth = 3; g.beginPath(); g.moveTo(W / 2, H); g.lineTo(W / 2, 4); g.stroke();
-  for (let y = H - 14; y > 8; y -= 7) {
-    const t = 1 - y / H, len = (W / 2 - 6) * Math.sin(Math.min(1, (1 - t) * 1.25) * Math.PI * 0.85) * (0.9 + rnd() * 0.1);
+  const W = 256, H = 768, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), rnd = mulberry32(42), c = (k) => `rgb(${(66 * k) | 0},${(98 * k) | 0},${(34 * k) | 0})`;
+  g.fillStyle = 'rgba(58,86,30,0.004)'; g.fillRect(0, 0, W, H);
+  for (let y = H - 40, n = 0; y > 10; n++) {
+    const t = 1 - y / H, len = (W / 2 - 5) * Math.pow(Math.sin(Math.PI * Math.min(1, 0.13 + 0.87 * t)), 0.8) * (1 - 0.25 * t) * (0.93 + rnd() * 0.08), hw = 5.2 * (1 - t * 0.55), rise = 0.32 + 0.35 * t;
     for (const s of [-1, 1]) {
-      const sh = 0.75 + rnd() * 0.3;
-      g.fillStyle = `rgb(${(70 * sh) | 0},${(112 * sh) | 0},${(40 * sh) | 0})`;
-      g.beginPath(); g.moveTo(W / 2, y);
-      g.quadraticCurveTo(W / 2 + s * len * 0.5, y - 7, W / 2 + s * len, y - 10);
-      g.quadraticCurveTo(W / 2 + s * len * 0.5, y + 1, W / 2, y + 3); g.fill();
+      const y0 = y + (s > 0 ? 6 : 0), N = Math.max(3, Math.round(len / 9)), k = 0.82 + rnd() * 0.3, up = [], dn = []; for (let i = 0; i <= N; i++) { const f = i / N, x = W / 2 + s * len * f, m = y0 - len * f * rise * 0.42 - f * f * 5, w = hw * (1 - f) ** 0.55 * (0.75 + 0.25 * Math.sin(f * 9)); up.push([x, m - w], [x + s * len * 0.42 / N, m - w - 2.3]); dn.push([x, m + w * 0.85], [x + s * len * 0.42 / N, m + w * 0.85 + 1.9]); }
+      const G = g.createLinearGradient(W / 2, 0, W / 2 + s * len, 0); G.addColorStop(0, c(k * 0.8)); G.addColorStop(0.7, c(k)); G.addColorStop(1, c(k * 1.18)); g.fillStyle = G; g.beginPath(); g.moveTo(W / 2, y0 - hw * 0.6); for (const [x, q] of up) g.lineTo(x, q); g.lineTo(W / 2 + s * (len + 2), y0 - len * rise * 0.42 - 6); for (const [x, q] of dn.reverse()) g.lineTo(x, q); g.fill();
+      g.strokeStyle = 'rgba(150,172,96,0.45)'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(W / 2, y0); g.quadraticCurveTo(W / 2 + s * len * 0.5, y0 - len * 0.5 * rise * 0.42 - 1, W / 2 + s * len, y0 - len * rise * 0.42 - 5); g.stroke();
     }
+    y -= 13.5 * (1 - t * 0.5);
   }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  g.strokeStyle = '#5d6a34'; g.lineWidth = 4; g.beginPath(); g.moveTo(W / 2, H); g.lineTo(W / 2, H * 0.4); g.stroke(); g.lineWidth = 2; g.beginPath(); g.moveTo(W / 2, H * 0.42); g.lineTo(W / 2, 8); g.stroke();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 // a mesh builder that keeps positions / normals / uvs / colours / indices together
@@ -134,7 +115,7 @@ export class CedarWood {
     const spots = this.trees = cedarSpots(terrain);
     const H = (x, z) => terrain.height(x, z);
     const { map, bump } = barkTextures();
-    this.barkMat = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 2.2, vertexColors: true, roughness: 0.96 });
+    this.barkMat = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 2.2, vertexColors: true, roughness: 0.96 }); this.barkMat.userData.steep = 0.34;
     const geo = new Geo();
     const tips = [];      // foliage clumps: position, size, tilt
     const stubs = [];
@@ -246,7 +227,9 @@ export class CedarWood {
       }
       geo.grid(N, RS);
     }
-    this.trunks = new THREE.Mesh(geo.build(), this.barkMat);
+    // moss along the tops of the roots and up the wet side of the foot
+    const tg = geo.build(), P = tg.attributes.position, N = tg.attributes.normal, K = tg.attributes.color; for (let i = 0; i < P.count; i++) { const y = N.getY(i), x = P.getX(i), z = P.getZ(i), q = fbm(x * 0.8, z * 0.8 + P.getY(i) * 0.5, 2) * 0.5 + 0.5, side = N.getZ(i) * -0.35; if (y + side < 0.05) continue; const h = P.getY(i) - H(x, z), m = sstep(0.12, 0.75, y + side + (q - 0.5) * 0.9) * (1 - sstep(0.7, 2.6, h)); if (m > 0) K.setXYZ(i, K.getX(i) * (1 - 0.5 * m), K.getY(i) * (1 - 0.1 * m), K.getZ(i) * (1 - 0.62 * m)); }
+    this.trunks = new THREE.Mesh(tg, this.barkMat); this.trunks.userData.noCover = true;
     this.trunks.castShadow = true; this.trunks.receiveShadow = true;
     group.add(this.trunks);
     this.makeFoliage(tips);
@@ -314,92 +297,19 @@ export class CedarWood {
     im.castShadow = true; im.receiveShadow = true;
     im.computeBoundingSphere();
     this.group.add(im);
-    this.foliage = im;
+    this.foliage = im; im.userData.noCover = true;      // snow and rain sift through a crown: it is no roof
   }
 
-  // the great cedar: a thick twisted straw rope round it at head height, zigzag paper streamers hanging from it, a
-  // stone lantern and a low bamboo fence where the path comes closest
+  // the great cedar and what people have set at its foot
   makeShrine(s, colliders) {
     if (!s) return;
     this.great = s;
     const H = (x, z) => this.terrain.height(x, z);
-    const hRope = 2.9, N = 120;
-    const rad = (a) => {   // the trunk's radius at rope height (same profile as above, without noise)
-      const lobe = Math.pow(Math.max(0, Math.cos(a * s.lobes + s.phase + 0.15 * Math.sin(a * 3))), 2.2);
-      return s.R * (1 - 0.86 * Math.pow(hRope / s.H, 0.85)) * (1 + 0.12 * Math.exp(-hRope / 4)) * (1 + (0.95 * lobe + 0.25) * Math.exp(-hRope / 2.4)) * 1.06 + 0.12;
-    };
-    const geo = new Geo();
-    // two strands twisted round each other
-    for (const off of [0, Math.PI]) {
-      const RS = 8;
-      for (let i = 0; i <= N; i++) {
-        const a = (i / N) * TAU, r = rad(a), tw = a * 18 + off;
-        const cx = s.x + Math.cos(a) * (r + Math.cos(tw) * 0.07), cz = s.z + Math.sin(a) * (r + Math.cos(tw) * 0.07), cy = s.y + hRope + Math.sin(tw) * 0.07;
-        for (let k = 0; k <= RS; k++) {
-          const q = (k / RS) * TAU, rr = 0.085;
-          geo.v(cx + Math.cos(a) * Math.cos(q) * rr, cy + Math.sin(q) * rr, cz + Math.sin(a) * Math.cos(q) * rr, k / RS, i / 8, [1, 1, 1]);
-        }
-      }
-      geo.grid(N, RS);
-    }
-    const ropeMat = new THREE.MeshStandardMaterial({ color: '#b39a62', roughness: 1, map: this.barkMat.map });
-    const rope = new THREE.Mesh(geo.build(), ropeMat); rope.castShadow = true;
-    this.group.add(rope);
-    // shide: four zigzag paper strips at the quarter points facing the path, and straw tassels between
-    const paper = new THREE.MeshStandardMaterial({ color: '#f4f1e8', roughness: 0.8, side: THREE.DoubleSide });
-    const zig = new THREE.BufferGeometry();
-    { const p = [], w = 0.09; const steps = [[0, 0], [0.12, 0.14], [0, 0.28], [0.12, 0.42], [0, 0.56]];
-      for (let i = 0; i < steps.length - 1; i++) {
-        const [x0, y0] = steps[i], [x1, y1] = steps[i + 1];
-        p.push(x0, -y0, 0, x0 + w, -y0, 0, x1, -y1, 0, x0 + w, -y0, 0, x1 + w, -y1, 0, x1, -y1, 0);
-      }
-      zig.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); zig.computeVertexNormals(); }
-    const toPath = this.nearestPathAngle(s);
-    this.shide = [];
-    for (let k = -2; k <= 2; k++) {
-      const a = toPath + k * 0.42, r = rad(a) + 0.08;
-      const m = new THREE.Mesh(zig, paper);
-      m.position.set(s.x + Math.cos(a) * r, s.y + hRope - 0.07, s.z + Math.sin(a) * r);
-      m.rotation.y = -a + Math.PI / 2;
-      this.group.add(m); this.shide.push(m);
-    }
-    // stone lantern (ishidōrō) between the tree and the path
-    const stone = new THREE.MeshStandardMaterial({ color: '#7d7b72', roughness: 0.95, vertexColors: false });
-    const lx = s.x + Math.cos(toPath) * (s.R * 2.6 + 1.0) + Math.cos(toPath + Math.PI / 2) * 1.8;
-    const lz = s.z + Math.sin(toPath) * (s.R * 2.6 + 1.0) + Math.sin(toPath + Math.PI / 2) * 1.8;
-    const ly = H(lx, lz);
-    const lan = new THREE.Group(); lan.position.set(lx, ly, lz); lan.rotation.y = -toPath;
-    const add = (g, y, m = stone) => { const o = new THREE.Mesh(g, m); o.position.y = y; o.castShadow = true; o.receiveShadow = true; lan.add(o); return o; };
-    add(new THREE.CylinderGeometry(0.32, 0.38, 0.22, 6), 0.08);
-    add(new THREE.CylinderGeometry(0.11, 0.13, 0.75, 12), 0.55);
-    add(new THREE.CylinderGeometry(0.3, 0.2, 0.16, 6), 1.0);
-    const box = add(new THREE.CylinderGeometry(0.22, 0.22, 0.34, 6), 1.25);
-    this.lanternLight = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.18), new THREE.MeshBasicMaterial({ color: '#ffcf8a', toneMapped: false }));
-    this.lanternLight.position.set(0, 1.25, 0.2); lan.add(this.lanternLight);
-    const back = this.lanternLight.clone(); back.position.z = -0.2; back.rotation.y = Math.PI; lan.add(back);
-    add(new THREE.ConeGeometry(0.42, 0.3, 6), 1.57);
-    add(new THREE.SphereGeometry(0.07, 8, 6), 1.76);
-    box.material = stone;
-    this.group.add(lan);
-    colliders.addCircle(lx, lz, 0.38, 'lantern');
-    this.lanternSpot = new THREE.Vector3(lx, ly + 1.25, lz);
-    // a low bamboo rail on the path side of the tree, the gap facing the path
-    const bam = new THREE.MeshStandardMaterial({ color: '#a08a4a', roughness: 0.6 });
-    const post = new THREE.CylinderGeometry(0.035, 0.035, 0.6, 6), rail = new THREE.CylinderGeometry(0.025, 0.025, 1, 6);
-    const fr = s.R * 2.35 + 0.5;
-    const pts = [];
-    for (let k = -5; k <= 5; k++) { if (Math.abs(k) < 1) continue; const a = toPath + k * 0.16; pts.push([s.x + Math.cos(a) * fr, s.z + Math.sin(a) * fr, k]); }
-    for (const [x, z] of pts) { const m = new THREE.Mesh(post, bam); m.position.set(x, H(x, z) + 0.26, z); this.group.add(m); }
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, z0, k0] = pts[i], [x1, z1, k1] = pts[i + 1]; if (k1 - k0 > 1) continue;
-      for (const hy of [0.22, 0.46]) {
-        const m = new THREE.Mesh(rail, bam), y0 = H(x0, z0) + hy, y1 = H(x1, z1) + hy;
-        m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
-        m.scale.y = Math.hypot(x1 - x0, y1 - y0, z1 - z0);
-        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x1 - x0, y1 - y0, z1 - z0).normalize());
-        this.group.add(m);
-      }
-    }
+    // the rope round it, a lantern, a basin with a spout and a low fence where the path comes closest: world/shrine.js raises them
+    const toPath = this.toPath = this.nearestPathAngle(s), fr = s.R * 2.35 + 0.5, at = (r, k) => { const x = s.x + Math.cos(toPath) * r - Math.sin(toPath) * k, z = s.z + Math.sin(toPath) * r + Math.cos(toPath) * k; return new THREE.Vector3(x, H(x, z), z); };
+    const lan = at(s.R * 2.6 + 1.0, 1.8), bas = at(s.R * 2.6 + 0.3, -3.25); this.shrineAt = { lantern: lan, basin: bas, fence: fr };
+    colliders.addCircle(lan.x, lan.z, 0.38, 'lantern', lan.y - 1, lan.y + 1.75); colliders.addCircle(bas.x, bas.z, 0.46, 'basin', bas.y - 1, bas.y + 0.5);
+    this.lanternSpot = lan.clone(); this.lanternSpot.y += 1.12; this.spout = bas.clone(); this.spout.y += 0.45;
     // where you stand to take it in, and the root you can sit on
     const ax = Math.cos(toPath), az = Math.sin(toPath);
     const stand = new THREE.Vector3(s.x + ax * (fr + 1.2), 0, s.z + az * (fr + 1.2)); stand.y = H(stand.x, stand.z);
@@ -497,7 +407,7 @@ export class CedarWood {
       n.needsUpdate = true; g.normalizeNormals?.();
       return g;
     })();
-    const fernMat = new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85 }); this.uSnowF = { value: 0 };
+    const fernMat = new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.78 }); fernMat.alphaToCoverage = true; this.uSnowF = { value: 0 };
     fernMat.onBeforeCompile = (sh) => { // in winter they are bent brown fronds with snow lying along them
       sh.uniforms.uSnowF = this.uSnowF; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSnowF;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y *= 1.0 - 0.5 * uSnowF;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnowF;').replace('#include <color_fragment>', `#include <color_fragment>
@@ -511,7 +421,7 @@ export class CedarWood {
       const nearLog = this.logs.some((l) => { const dx = x - l.x, dz = z - l.z, u = dx * Math.cos(l.yaw) + dz * Math.sin(l.yaw), v = -dx * Math.sin(l.yaw) + dz * Math.cos(l.yaw); return Math.abs(u) < l.len / 2 + 1 && Math.abs(v) < l.R + 2.2 && Math.abs(v) > l.R + 0.2; });
       const patchy = fbm(x * 0.05 + 7, z * 0.05 - 3, 2) * 0.5 + 0.5;
       if (rnd() > (nearLog ? 0.9 : 0.12 + 0.6 * sstep(0.45, 0.75, patchy)) * sstep(1.6, 4, pd) * (r > CW.r * 0.85 ? 0.5 : 1)) continue;
-      if (!clearOfTrunks(x, z, -0.2)) continue;
+      if (!clearOfTrunks(x, z, -0.2)) continue; const b = this.shrineAt; if (b && (Math.hypot(x - b.basin.x, z - b.basin.z) < 1.5 || Math.hypot(x - b.lantern.x, z - b.lantern.z) < 1)) continue;
       list.push({ x, z, s: 0.7 + rnd() * 0.75, yaw: rnd() * TAU });
     }
     const im = new THREE.InstancedMesh(fern, fernMat, list.length);
@@ -519,11 +429,11 @@ export class CedarWood {
     list.forEach((f, i) => {
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.yaw);
       m4.compose(new THREE.Vector3(f.x, H(f.x, f.z) - 0.05, f.z), q, new THREE.Vector3(f.s, f.s * (0.8 + rnd() * 0.4), f.s)); im.setMatrixAt(i, m4);
-      col.setHSL(0.25 + rnd() * 0.05, 0.4 + rnd() * 0.2, 0.42 + rnd() * 0.16); im.setColorAt(i, col);
+      col.setHSL(0.21 + rnd() * 0.07, 0.24 + rnd() * 0.16, 0.36 + rnd() * 0.17); im.setColorAt(i, col);
     });
     im.receiveShadow = true; im.castShadow = false; im.computeBoundingSphere();
     this.group.add(im);
-    this.ferns = im;
+    this.ferns = im; im.userData.noCover = true;
     this.near = [this.floorMesh, im];
   }
 
@@ -547,7 +457,7 @@ export class CedarWood {
       const a = rnd() * TAU, r = Math.sqrt(rnd()) * CW.r * 0.7;
       const x = CW.x + Math.cos(a) * r, z = CW.z + Math.sin(a) * r;
       const m = new THREE.Mesh(geo, this.shaftMat);
-      m.userData = { x, z, w: 1.6 + rnd() * 3.2, ph: rnd() * TAU };
+      m.userData = { x, z, w: 1.6 + rnd() * 3.2, ph: rnd() * TAU, noCover: true };
       m.renderOrder = 4; m.frustumCulled = false;
       this.group.add(m); this.shafts.push(m);
     }
@@ -576,8 +486,6 @@ export class CedarWood {
       m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, axis.clone().negate(), normal));
       m.scale.set(u.w * (0.85 + 0.15 * Math.sin(env.elapsed * 0.2 + u.ph)), L, 1);
     }
-    if (this.lanternLight) this.lanternLight.material.color.setRGB(1, 0.8, 0.54).multiplyScalar(0.15 + 1.6 * env.lampFactor);
-    // the paper streamers stir
-    if (this.shide) this.shide.forEach((m, i) => { m.rotation.x = Math.sin(env.elapsed * 1.7 + i) * 0.12 * (0.4 + env.wind); });
+    this.shrine?.update(env, camPos);
   }
 }

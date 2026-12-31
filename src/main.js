@@ -28,6 +28,7 @@ import { Shoal } from './sim/shoal.js';
 import { Nature } from './world/nature.js';
 import { Boats } from './systems/boat.js';
 import { CedarWood } from './world/cedarwood.js';
+import { raiseShrine } from './world/shrine.js';
 import { Shore } from './world/shore.js';
 import { loadBridge } from './world/bridge.js';
 import { Ships } from './world/ships.js';
@@ -54,7 +55,7 @@ import { Moves } from './systems/moves.js';
 import { CharacterRig, heroU } from './actors/rig.js';
 import { Activities } from './systems/activities.js';
 import { Butterflies, FishJumps } from './systems/life.js';
-import { lakeDist, forestDensity, coastDist, TREEHOUSE, LAKE, ORCHARD, CEDAR_WOOD } from './world/layout.js';
+import { lakeDist, forestDensity, coastDist, TREEHOUSE, LAKE, ORCHARD, CEDAR_WOOD, WATER_LEVEL } from './world/layout.js';
 import { mulberry32 } from './core/noise.js';
 
 const params = new URLSearchParams(location.search);
@@ -97,7 +98,7 @@ const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const input = new Input(canvas);
 // the sound bank renders in a worker while the title screen is up
 const audio = new Audio(loadBank());
-app.audio = audio; app.input = input;
+app.audio = audio; app.input = input; audio.onFlash = (k) => env.bolt(k); app.ear = audioContext;
 window.__app = app;
 
 async function build() {
@@ -144,6 +145,7 @@ async function build() {
   app.khata.onDoor = (open) => { if (open) audio.door(); };
   // the old cedar wood the path to it runs through
   app.cedar = new CedarWood(scene, app.terrain, app.colliders, env);
+  await raiseShrine(app.cedar, loader).catch((e) => console.warn('the shrine did not load', e)); if (app.cedar.lanternSpot) app.lanternSpots.push(app.cedar.lanternSpot);
   // the island's edge: rocks, stacks, driftwood, the cove's boat and net, gulls
   app.shore = new Shore(scene, app.terrain, app.colliders);
   // ships passing in the open sea to the south (Unreal), seen from the lighthouse gallery and its telescope
@@ -199,6 +201,7 @@ async function build() {
     });
   }
   app.player.onStep = (kind, sp) => { audio.step(app.places?.ground(kind, app.player.pos) || kind, sp); footfall(kind, sp); };
+  app.player.onLand = (v) => audio.land(v);
   app.playerPos = app.player.pos;
   app.cam = new CameraRig(camera, app.terrain, app.colliders);
   app.cam.yaw = app.player.yaw + Math.PI;
@@ -284,7 +287,8 @@ async function build() {
     if (d > 22 || audio.muted) return;
     camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
     const pan = camRight.dot(p.clone().sub(camera.position).normalize()) * 0.8;
-    audio.fx?.('dirt', { vol: 0.16 * (1 - d / 22) * (front ? 1 : 0.8), rate: a.sp === 'horse' ? 0.75 : 0.62, pan });
+    const hard = a.sp === 'horse' && env.snowCover < 0.4 && app.terrain.pathAt(p.x, p.z) > 0.5;      // a shod hoof rings on the road and thumps on the turf
+    audio.hoof(hard ? 'clop' : 'hoof', (hard ? 0.2 : 0.34) * (1 - d / 22) ** 1.3 * (front ? 1 : 0.8), pan, a.sp === 'cow' ? 1.18 : a.sp === 'bear' ? 1.3 : 1);
   };
   app.colliders.settle((x, z) => app.terrain.height(x, z));
   // prints, spray, snow banks, and snow and wet on whatever stands in the open
@@ -478,20 +482,18 @@ function handleKeys(dt) {
   if (!app.activities.active?.relax) env.timeScale = input.down('t') ? 70 : (panels?.settings.timeSpeed ?? 1);
 }
 
+const _er = new THREE.Vector3(), _ed = new THREE.Vector3(), ear = { spring: { d: 99, pan: 0 } };
+// where the ear is and what is round it: at his head when we play, at the camera in a film
 function audioContext() {
-  const p = app.player.pos;
-  const ld = lakeDist(p.x, p.z);
-  const metres = app.player.surface === 'dock' ? 0 : Math.max(0, (ld - 1) * 60);
-  return {
-    lakeDist: metres,
-    seaDist: app.player.swimming && app.lake?.isSea?.(p.x, p.z) ? 0 : Math.max(0, coastDist(p.x, p.z)) + Math.max(0, p.y - 8) * 0.6,
-    treeNear: Math.min(1, forestDensity(p.x, p.z) * 1.5 + (Math.hypot(p.x - TREEHOUSE.x, p.z - TREEHOUSE.z) < 14 ? 0.8 : 0)),
-    cedar: Math.max(0, 1 - Math.hypot(p.x - CEDAR_WOOD.x, p.z - CEDAR_WOOD.z) / CEDAR_WOOD.r),
-    indoor: Math.max(app.treehouse?.insideW || 0, app.factory?.insideW || 0, app.lighthouse?.insideW || 0, app.khata?.insideW || 0),
-    height: Math.max(0, p.y - app.terrain.height(p.x, p.z)),
-    resting: app.activities.resting,
-    birdBoost: app.activities.active?.resting ? 1.8 : 1,
-  };
+  const film = app.mode !== 'play', p = film ? camera.position : app.player.pos, E = ear, side = (x, z) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1; return (_er.x * dx + _er.z * dz) / d; };
+  _er.set(1, 0, 0).applyQuaternion(camera.quaternion); E.x = p.x; E.z = p.z; E.rx = _er.x; E.rz = _er.z; const g = app.terrain.height(p.x, p.z), ld = lakeDist(p.x, p.z), cd = coastDist(p.x, p.z);
+  E.lakeDist = app.player.surface === 'dock' && !film ? 0 : Math.max(0, (ld - 1) * 60) + (film ? Math.max(0, p.y - 6) * 0.7 : 0); E.lakePan = ld > 1 ? side(LAKE.x, LAKE.z) * Math.min(1, E.lakeDist / 12) : 0;
+  E.seaDist = app.player.swimming && app.lake?.isSea?.(p.x, p.z) ? 0 : Math.max(0, cd) + Math.max(0, p.y - 8) * 0.6; E.seaPan = 0; if (cd > 2 && cd < 130) { const gx = coastDist(p.x + 6, p.z) - coastDist(p.x - 6, p.z), gz = coastDist(p.x, p.z + 6) - coastDist(p.x, p.z - 6), l = Math.hypot(gx, gz) || 1; E.seaPan = -((_er.x * gx + _er.z * gz) / l) * Math.min(1, cd / 15); }
+  E.treeNear = Math.min(1, forestDensity(p.x, p.z) * 1.5 + (Math.hypot(p.x - TREEHOUSE.x, p.z - TREEHOUSE.z) < 14 ? 0.8 : 0)); E.cedar = Math.max(0, 1 - Math.hypot(p.x - CEDAR_WOOD.x, p.z - CEDAR_WOOD.z) / CEDAR_WOOD.r);
+  // walls: thin boards in the tree, clay and thatch at the farm, brick at the mill, a metre of stone at the light. An open door lets some of it in
+  E.indoor = 0; E.walls = 0.8; for (const [b, w, door] of [[app.treehouse, 0.62, app.treehouse?.doorOpen], [app.factory, 0.6, 0], [app.lighthouse, 0.95, 0], [app.khata, 0.85, app.khata?.doors ? Math.max(...app.khata.doors.map((d) => Math.abs(d.a) / (Math.abs(d.open) || 1))) : 0]]) { if (!b) continue; const k = film ? (b.isInside?.(p) ? 1 : 0) : b.insideW || 0; if (k > E.indoor) { E.indoor = k; E.walls = w * (1 - 0.4 * Math.min(1, door || 0)); } }
+  E.height = Math.max(0, p.y - g); E.alt = Math.max(0, p.y - WATER_LEVEL); E.resting = app.activities.resting; E.birdBoost = app.activities.active?.resting ? 1.8 : 1;
+  const s = app.cedar?.spout; if (s) { _ed.subVectors(s, p); E.spring.d = _ed.length(); E.spring.pan = side(s.x, s.z); } else E.spring.d = 99; return E;
 }
 
 function titleCamera(dt) {
@@ -625,7 +627,7 @@ function frame(ts) {
   treeUniforms.uSunC.value.copy(env.pal.sun).multiplyScalar(THREE.MathUtils.smoothstep(env.sunDir.y, -0.05, 0.1) * (1 - env.rain * 0.7));
   app.props?.update?.(env);
   for (const u of app.updaters) u(dt);
-  if (audio.started) { audio.update(dt, env, audioContext()); app.places?.update(dt, who); }
+  if (audio.started) { audio.update(dt, env, audioContext); app.places?.update(dt, who); }
 
   uiT -= dt;
   if (uiT <= 0) {
@@ -800,5 +802,5 @@ if (params.has('hide')) {
   scene.traverse((o) => { if (names.includes(o.name)) o.visible = false; });
   if (names.includes('lake')) app.lake.visible = false;
 }
-window.__ready = true;
+window.__ready = true; setTimeout(() => audio.prepare(), 1200);
 frame();

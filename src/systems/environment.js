@@ -52,6 +52,7 @@ export class Environment {
   }
 
   on(fn) { this.listeners.push(fn); }
+  bolt(k) { if (!this.still) this.still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 'yes' : 'no'; if (this.still === 'no') this.flash = { t: this.elapsed, k }; }      // lightning beyond the hills
   emit(ev, data) { for (const l of this.listeners) l(ev, data); }
 
   planDay() {
@@ -145,6 +146,7 @@ export class Environment {
     // under a storm the light goes grey and low
     const day = clamp(this.sunDir.y * 3 + 0.4, 0, 1), rk = this.rain * 0.85; _w.setRGB(0.33, 0.37, 0.43).multiplyScalar(0.12 + 0.88 * day);
     p.zen.lerp(_g.copy(_w).multiplyScalar(0.62), rk); p.hor.lerp(_g.copy(_w).multiplyScalar(1.1), rk); p.amb.lerp(_g.copy(_w).multiplyScalar(0.95), rk); p.sun.lerp(_w, rk * 0.6); p.glow.multiplyScalar(1 - rk);
+    if (this.flash) { const t = this.elapsed - this.flash.t, k = t > 0.9 ? 0 : this.flash.k * (Math.exp(-t * 14) + (t > 0.13 ? 0.75 * Math.exp(-(t - 0.13) * 7) : 0)); if (t > 0.9 || t < 0) this.flash = null; else { _w.setRGB(0.5, 0.56, 0.68).multiplyScalar(k * 0.5); p.hor.add(_w); p.zen.add(_g.copy(_w).multiplyScalar(0.7)); p.amb.add(_g.copy(_w).multiplyScalar(0.8)); } }
     this.fogColor.copy(p.hor).lerp(p.zen, 0.22);
 
     this.lampFactor = Math.max(smoothstep(0.1, -0.02, this.sunDir.y), this.rain * 0.6);

@@ -66,6 +66,19 @@ export function dampAngle(a, b, lambda, dt) {
   return a + d * (1 - Math.exp(-lambda * dt));
 }
 
+// the simplex noise of GLSL_NOISE below, number for number, for whatever has to know what a shader is doing
+const m289 = (x) => x - Math.floor(x / 289) * 289, hash289 = (x) => m289((x * 34 + 1) * x);
+export function snoise(x, y) {
+  const F = 0.366025403784439 * (x + y), i = Math.floor(x + F), j = Math.floor(y + F), G = 0.211324865405187, u = (i + j) * G, x0 = x - i + u, y0 = y - j + u, i1 = x0 > y0 ? 1 : 0, j1 = 1 - i1;
+  const X = [x0, x0 + G - i1, x0 + 2 * G - 1], Y = [y0, y0 + G - j1, y0 + 2 * G - 1], I = m289(i), J = m289(j); let s = 0;
+  for (let k = 0; k < 3; k++) {
+    const p = hash289(hash289(J + (k === 0 ? 0 : k === 1 ? j1 : 1)) + I + (k === 0 ? 0 : k === 1 ? i1 : 1)), f = p * 0.024390243902439, a = 2 * (f - Math.floor(f)) - 1, h = Math.abs(a) - 0.5, a0 = a - Math.floor(a + 0.5);
+    let m = Math.max(0.5 - X[k] * X[k] - Y[k] * Y[k], 0); m *= m; m *= m; s += m * (1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h)) * (a0 * X[k] + h * Y[k]);
+  }
+  return 130 * s;
+}
+export const gustAt = (x, z, t) => snoise(x * 0.035 - t * 0.35, z * 0.035 - t * 0.12) * 0.5 + 0.5;      // as in world/grass.js and flora.js
+
 // GLSL chunk with the same style of noise for shaders
 export const GLSL_NOISE = /* glsl */`
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}

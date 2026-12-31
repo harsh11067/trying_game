@@ -119,7 +119,8 @@ Rain comes on its own on some days. In winter the lake freezes from bank to bank
   - Activities: fishing, sitting, shaking, picking, resting and sleeping.
   - Particles: petals, rain, snow, chimney smoke, fireflies.
   - Butterflies and leaping fish.
-  - Fully synthesised sound: wind, rain, lapping water, birdsong, crickets, cows, footsteps, and a plucked melody in the *in* scale.
+  - `audio.js`: the mix. Recorded wind, birds, insects, rain, sea and footsteps, driven by the picture: the gust you hear is the gust that crosses the grass, walls take the top off what is outside, thunder follows its flash.
+  - `recordings.js`: plays the recordings (`public/sounds/`, built by `work/build_sounds.py`) so that no loop can be heard; `soundbank.js` synthesises what no recording covers, and the plucked melody in the *in* scale. `work/sound_check.mjs` listens to sixteen places and measures them.
 - Performance:
   - Static props are merged per material, and the far forest is drawn in 20 big sectors.
   - The resolution adapts to keep the frame rate smooth.

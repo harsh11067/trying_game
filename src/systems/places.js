@@ -2,6 +2,9 @@
 // clockwork at the top of the tower, washing and a halyard in the wind. All are one-shots from the bank, placed and faded by
 // distance from the camera; nothing runs when he is far away. Also says what is underfoot in a building, for his steps.
 import * as THREE from 'three';
+import { coastDist, forestDensity, CEDAR_WOOD, FACTORY, FACTORY_YARD } from '../world/layout.js';
+
+const inYard = (x, z) => { const a = x - FACTORY.x, b = z - FACTORY.z, Y = FACTORY_YARD; return a > Y.x0 && a < Y.x1 && b > Y.z0 && b < Y.z1; };
 
 const V = () => new THREE.Vector3(), rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -31,7 +34,9 @@ export class Places {
   }
   update(dt, who) {
     this.who = who || this.app.player.pos; const a = this.audio, f = this.app; if (!a.started || a.muted) return; const cam = f.camera.position;
-    a.roomRev = f.lighthouse?.inShaft?.(this.who) ? 0.45 : f.factory?.insideW > 0.5 ? 0.22 : 0.02 + 0.06 * Math.max(f.treehouse?.insideW || 0, f.khata?.insideW || 0, f.lighthouse?.insideW || 0);
+    const shaft = f.lighthouse?.inShaft?.(this.who), hall = f.factory?.insideW > 0.5; a.roomRev = shaft ? 0.45 : hall ? 0.22 : 0.02; a.roomSmall = shaft || hall ? 0.1 : 0.5 * Math.max(f.treehouse?.insideW || 0, f.khata?.insideW || 0, f.lighthouse?.insideW || 0);
+    // timber complains when the wind leans on it: the house in the tree at each strong gust, more of it the harder it blows
+    if (f.treehouse?.interior && (this.creakT = (this.creakT ?? 4) - dt) < 0 && a.gust > 0.42) { const T = f.treehouse, at = this.v2 || (this.v2 = V()); at.copy(T.doorPos); at.y += rnd(-3, 3); at.x += rnd(-3, 3); at.z += rnd(-4, 1); this.at('creak', at, 15, 0.1 + 0.16 * a.gust, rnd(0.82, 1.08), 0.12); this.creakT = rnd(3, 13) / (0.4 + a.gust); }
     for (const s of this.src) { if ((s.t -= dt) > 0) continue; s.t += rnd(...s.every); if (s.t < 0) s.t = s.every[0]; if (cam.distanceToSquared(s.at) > s.r * s.r) continue; const k = s.on ? s.on() : 1; if (k > 0.03) this.at(s.fx, s.at, s.r, s.vol * k, rnd(...s.rate), s.rev || 0); }
   }
   // what he treads on in a building ('wood' is what the player says for every raised surface)
@@ -40,6 +45,12 @@ export class Places {
     if (L?.model) { if (L.inShaft(p)) { const t = L.towerLocal(p); return t.h < 0.6 ? 'stone' : 'iron'; } if (L.inLantern(p) || L.onGallery(p)) return 'stone'; }
     if (f.factory?.isInside?.(p)) return 'stone';
     if (f.treehouse?.interior && f.treehouse.isInside(p)) { const q = this.v.copy(p); f.treehouse.interior.worldToLocal(q); if (Math.abs(q.x - 0.24) < 0.95 && Math.abs(q.z - 2.42) < 0.6 || Math.hypot(q.x + 0.84, q.z - 1.5) < 0.5) return 'wool'; }
-    return kind;
+    if (kind === 'wood') return /^(rock|cairn|steps|khata-ledge)$/.test(f.player.surface || '') ? 'stone' : 'wood';
+    // out of doors: snow, the beach, wet and dry road, the gravel of the yards and the high path, fallen leaves, needles, grass
+    const P = f.player, T = f.terrain, y = T.height(p.x, p.z), snow = f.env.snowCover; if (P.surface) return 'stone'; if (P.onIce) return snow > 0.3 ? 'snow' : 'stone'; if (snow > 0.5) return 'snow';
+    if (y < 3.2 && coastDist(p.x, p.z) < 26) return 'sand'; const wet = Math.max(T.uniforms.uWet.value, f.env.rain);
+    if (kind === 'dirt') return inYard(p.x, p.z) || y > 17 ? 'gravel' : wet > 0.4 ? 'mud' : 'dirt';
+    if (Math.hypot(p.x - CEDAR_WOOD.x, p.z - CEDAR_WOOD.z) < CEDAR_WOOD.r * 0.9) return 'needles';
+    const d = forestDensity(p.x, p.z), i = Math.floor(p.x / 2.2), j = Math.floor(p.z / 2.2), r = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1; return y < 30 && r < d * (f.env.autumnW > 0.4 ? 1.5 : 0.45) ? 'leaves' : y > 34 ? 'gravel' : 'grass';
   }
 }
