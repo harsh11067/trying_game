@@ -16,14 +16,31 @@ export const ISLE = { x: -52, z: -134, r: 4.4, top: 0.88, bridge: { x: -52, z0: 
 export const DOCK = { x: 18, z: -103, len: 22, width: 2.6 };
 
 export const CABINS = [
-  { x: 42, z: 26, yaw: 0.35, s: 1.0 },
-  { x: -112, z: -6, yaw: -0.5, s: 0.85 },
-  { x: 96, z: -52, yaw: 0.9, s: 0.9 },
-  { x: -66, z: -58, yaw: 0.15, s: 0.8 },
-  { x: 138, z: 22, yaw: -0.25, s: 0.85 },
-  { x: -150, z: 58, yaw: 0.6, s: 0.9 },
-  { x: 76, z: 92, yaw: -0.8, s: 0.95 },
+  { x: 42, z: 26, yaw: 0.35, kind: 'farm', s: 1.0 },
+  { x: -112, z: -6, yaw: -0.5, kind: 'hut', s: 0.8 },
+  { x: 96, z: -52, yaw: 0.9, kind: 'farm', s: 1.0, flip: true },
+  { x: -66, z: -58, yaw: 0.15, kind: 'hut', s: 0.8 },
+  { x: 138, z: 22, yaw: -0.25, kind: 'hut', s: 0.8, flip: true },
+  { x: -150, z: 58, yaw: 0.6, kind: 'farm', s: 1.0 },
+  { x: 76, z: 92, yaw: -0.8, kind: 'farm', s: 1.0, flip: true },
 ];
+// the cattle barn at the east edge of the western pasture, its open side to the morning
+export const BARN = { x: -88, z: 36, yaw: 1.25, kind: 'barn', s: 1.0 };
+const YARDS = [...CABINS, BARN];
+// how far each kind reaches from its middle with its earthen floor: [half its width, back, front]
+export const HOUSES = { farm: [3.64, -2.64, 3.7], hut: [2.86, -2.2, 2.56], barn: [5.3, -3.3, 4.2] };
+// house → world, and how far (x, z) is from the house's floor (front: metres of yard before the door counted as floor)
+export const houseAt = (c, lx, lz) => { const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw); return [c.x + lx * cs + lz * sn, c.z - lx * sn + lz * cs]; };
+function houseGap(c, x, z, front = 0) {
+  const dx = x - c.x, dz = z - c.z, cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), lx = dx * cs - dz * sn, lz = dx * sn + dz * cs, [w, b, f] = HOUSES[c.kind];
+  return Math.hypot(Math.max(0, Math.abs(lx) - w), Math.max(0, b - lz, lz - f - front));
+}
+// metres from the nearest house and the trodden earth before its door (nothing grows there)
+export function houseBareDist(x, z) { let d = 1e9; for (const c of YARDS) if (Math.abs(x - c.x) < 16 && Math.abs(z - c.z) < 16) d = Math.min(d, houseGap(c, x, z, 1.7)); return d; }
+
+// the little Jizo at the trailhead, the fishing things on the bank by the dock, the fire on the peak: where people stop, nothing grows
+export const JIZO = { x: 211.5, z: -160.76 }, BANK = { x: 13.7, z: -101.2 };
+export const BARE = [[JIZO.x + 0.55, JIZO.z, 0.95], [BANK.x, BANK.z + 0.1, 1.15], [BANK.x - 1.6, BANK.z + 0.2, 0.95], [49.25, -318.37, 1.5]];
 
 // Fruit trees: the peach orchard round the treehouse, a mixed grove east of the cabins (apple,
 // persimmon, plum and yuzu in loose rows), and a few strays about the valley.
@@ -407,6 +424,12 @@ export function heightAt(x, z) {
   let h = heightBase(x, z);
   const b = benchAt(x, z);
   if (b) h = b.h + (h - b.h) * smoothstep(1.6, 4.5, b.d);
+  // every house stands on a yard dug and filled level
+  for (const c of YARDS) {
+    if (Math.abs(x - c.x) > 14 || Math.abs(z - c.z) > 14) continue; const d = houseGap(c, x, z, 1); if (d >= 6) continue;
+    if (c.y === undefined) { let t = 0, n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const [px, pz] = houseAt(c, i * 3, j * 2.6 + 0.8); t += heightBase(px, pz); n++; } c.y = t / n; }
+    h = c.y + (h - c.y) * smoothstep(0.5, 6, d);
+  }
   return h;
 }
 

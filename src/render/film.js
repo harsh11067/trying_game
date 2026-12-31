@@ -84,6 +84,7 @@ const MIX = /* glsl */`
   vec3 skyIn(vec3 d){ d.y = max(d.y, 0.035); d = normalize(d); return textureLod(tSky, vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(d.y) * 0.31830989 + 0.5), 0.0).rgb; }
   void main(){
     vec3 c = safe(textureLod(tColor, vUv, 0.0).rgb); float z = textureLod(tDepth, vUv, 0.0).r; bool sky = z >= 0.999999;
+    if (!sky) c = min(c, vec3(40.0));      // nothing solid outshines the sun: a leaf's edge gone wrong must not flash
     vec4 h = uProjInv * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0); vec3 v = h.xyz / h.w, rd = normalize(mat3(uViewInv) * v); float dist = sky ? 9000.0 : length(v);
     // the half-size shade and air, taken from the neighbours at this depth
     vec2 g = vUv / uHalf - 0.5, f = fract(g), i0 = (floor(g) + 0.5) * uHalf; vec4 air = vec4(0.0); float sh = 0.0, W = 0.0;

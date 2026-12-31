@@ -15,13 +15,14 @@ an entry there and here whenever a new asset goes in.
 | Cowboy motions (22 clips) | Adobe Mixamo: its auto-rig of the cowboy plus 22 animations, which you downloaded as FBX | Mixamo terms of use (royalty-free in projects; the raw files may not be redistributed on their own) | `work/build_motions.mjs` turns them into `public/models/cowboy_anim.glb`; `src/actors/rig.js` blends them over the procedural gait |
 | Black bear (animated) | Sketchfab upload "Bear Animated (cel shading)", author unknown | unconfirmed | Converted to glTF with its walk/run/idle clips, decimated and given 1K textures in Blender |
 | Hummingbird (flying) | Sketchfab upload "Flying hummingbird", author unknown | unconfirmed | Converted and decimated in Blender; hovers at the blossom and orchard trees in spring and summer |
-| Old barn (photo scan) | Sketchfab upload "The free cars barn", author unknown | unconfirmed | Decimated from about 1M to 7.6k triangles with 2K textures in Blender |
 | Grey heron | Made for this project | — | Modelled and rigged in Blender (`work/blender/heron_build.py`) |
 | Treehouse room: furniture, lining, stove, hearth, curtains… with baked occlusion and detail textures | Made for this project | — | Modelled by script in Unreal Engine 5.9 with Geometry Script (`work/unreal/`), exported to glTF; Unreal baked the occlusion maps and rendered the grain, weave and quilt textures from procedural material graphs. No Epic or Fab content. The painting on the wall is your image "Cozy Japanese Countryside at Sunset" |
-| The lantern works (brick mill, machines, roof, yard) and the summit lookout pavilion, with baked occlusion and brick and concrete textures | Made for this project | — | Modelled by script in Unreal Engine 5.9 with Geometry Script (`work/unreal/factory.py`, `pavilion.py`), exported to glTF. No Epic or Fab content |
-| Trail and summit props (markers, signposts, tōrō, boulders, cairn, log bench, campfire, steps) and the works' yard props | Made for this project | — | Modelled by script in Blender 5.3 over the Blender MCP connection, weathered in vertex colours |
+| The lantern works (brick mill, machines, roof, yard), with baked occlusion and brick and concrete textures | Made for this project | — | Modelled by script in Unreal Engine 5.9 with Geometry Script (`work/unreal/factory.py`), exported to glTF. No Epic or Fab content |
+| The hamlet: two thatched farmhouses and a hut, with verandas, ricks, wood and tools | Made for this project | — | Modelled by script in Blender 5.3 (`work/blender/hamlet.py`, `th_lib.py`), occlusion baked there; the thatch is Poly Haven's scan `riet_01` |
+| The wayside: resting place on the ridge, stone lanterns, guide posts, Jizō in his shelter, hearth, beacon, cattle barn, wood stacks, casks, fishing things, tea under a paper umbrella by the lake; the works' yard (handcart, rain tubs with their fire pails, bamboo, coal) | Made for this project | — | Modelled by script in Blender 5.3 (`work/blender/wayside.py`), occlusion baked there. The words on the guide posts are set in Shippori Mincho (`work/signs.py`) |
+| The lantern-makers' benches and stools | Made for this project | — | Modelled by script in Blender 5.3 over the Blender MCP connection, weathered in vertex colours |
 | Eurasian robin | Nestaeric | CC-BY 4.0 | Sketchfab |
-| Camp table, picnic, bucket, boulders, wildflower atlas | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Pieces cut from the diorama in Blender. The boulders were subdivided and displaced, and the log stools were modelled for this project |
+| Boulders, wildflower atlas | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Pieces cut from the diorama in Blender. The boulders were subdivided and displaced |
 | Big old tree | Sketchfab upload "Low poly big old tree", author unknown | unconfirmed | Trunk decimated from 28.5k to 4.2k triangles in Blender. The leaf cards are recoloured by season in the shader |
 | Ponderosa pines | Sketchfab upload "Pine forest at sunset", author unknown (trees made with Florasynth) | unconfirmed | Three mature trees and two young ones were taken from the stand. Their branches were decimated in Blender |
 | Photo grass clumps (field grass, sedges, rushes) | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Its grass sprite atlas, recombined with the opacity map into `public/textures/grass_atlas.webp` (`work/build_grass_atlas.py`) and re-tinted per season in the shader |
@@ -29,8 +30,6 @@ an entry there and here whenever a new asset goes in.
 | Grandma’s house: the building, tower, boat, boat shed, terrace and garden | "DAE Diorama – Grandma’s House" download you supplied. The files inside are named `1GGP04_Kosik_Artem_Diorama_ma`, so the author is probably Artem Kosik | **unconfirmed** | Taken apart in Blender (`work/blender/khata.py`): real walls, floors, doors that swing, two rooms, a clay stove, and the boat made rowable. Packed by `work/khata_pack.mjs` |
 | Birch, beech, oak, poplar, willow, pine, hazel and thicket | "Gravel rally tree pack – 27 trees, 3 seasons" download you supplied, author unknown (no licence file inside) | **unconfirmed** | `work/rally_pack.mjs` makes one piece of each tree, turns the leaf normals outward and keeps only light and dark; the season colours them in the shader |
 | The East Indiaman out at sea | "Dutch VOC ship" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Simplified and repacked by `work/new_pack.mjs`; sails far out beyond the lighthouse |
-| Fire basket of the beacon, stacks of firewood | "Firewood HP" download you supplied, author unknown (no licence file inside) | **unconfirmed** | `work/new_pack.mjs` |
-| Casks at the works and at grandma's house | "Overgrown barrel, low poly, stylized" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Only the cask is used, its moss green toned to damp wood; `work/new_pack.mjs` |
 | The arched bridge to the islet | "Japanese bridge" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Its shape, dressed in Poly Haven's scanned planks and beams; `src/world/bridge.js` |
 
 Other models added later by the wildlife work (more birds and animals) are listed in
@@ -58,7 +57,7 @@ simplified and packed by `work/khata_pack.mjs`, ground surfaces by `work/ground_
 | Rico Cilliers & Yann Kervran | Mantel Clock 01 |
 | Sofia Pahaoja | Spinning Wheel 01 |
 
-**Rocks, stumps, fallen trunks, wild plants, the lake table and fire ring**
+**Rocks, stumps, fallen trunks, wild plants, the fire ring by the lake**
 
 | Author | Assets |
 |---|---|
@@ -67,7 +66,6 @@ simplified and packed by `work/khata_pack.mjs`, ground surfaces by `work/ground_
 | Rico Cilliers & Rob Tuytel | Celandine 01, Dandelion 01, Nettle Plant |
 | Rob Tuytel | Tree Stump 01 |
 | Sebastian Platen | Stone Fire Pit |
-| Ulan Cabanilla | Wooden Picnic Table |
 
 **Fir boughs**
 
@@ -84,7 +82,7 @@ simplified and packed by `work/khata_pack.mjs`, ground surfaces by `work/ground_
 | Dario Barresi & Rico Cilliers | Rock Face 03 |
 | Rob Tuytel | Brown Planks 03, Coast Sand 01, Forest Ground 01, Rough Wood, White Plaster Rough 01 |
 
-**Worn surfaces** (`public/textures/aged/`, packed by `work/aged_textures.py`, used by `src/render/aged.js`): [factory_brick](https://polyhaven.com/a/factory_brick), [rusty_metal_04](https://polyhaven.com/a/rusty_metal_04), [metal_plate_02](https://polyhaven.com/a/metal_plate_02), [monastery_stone_floor](https://polyhaven.com/a/monastery_stone_floor), [wood_table_worn](https://polyhaven.com/a/wood_table_worn), [rough_wood](https://polyhaven.com/a/rough_wood), [white_plaster_rough_02](https://polyhaven.com/a/white_plaster_rough_02), [japanese_stone_wall](https://polyhaven.com/a/japanese_stone_wall), [roof_slates_02](https://polyhaven.com/a/roof_slates_02), [wood_peeling_paint_weathered](https://polyhaven.com/a/wood_peeling_paint_weathered). By Amal Kumar, Charlotte Baglioni, Dario Barresi, Dimitrios Savva, Rico Cilliers and Rob Tuytel.
+**Worn surfaces** (`public/textures/aged/`, packed by `work/aged_textures.py`, used by `src/render/aged.js`): [factory_brick](https://polyhaven.com/a/factory_brick), [rusty_metal_04](https://polyhaven.com/a/rusty_metal_04), [metal_plate_02](https://polyhaven.com/a/metal_plate_02), [monastery_stone_floor](https://polyhaven.com/a/monastery_stone_floor), [wood_table_worn](https://polyhaven.com/a/wood_table_worn), [rough_wood](https://polyhaven.com/a/rough_wood), [white_plaster_rough_02](https://polyhaven.com/a/white_plaster_rough_02), [japanese_stone_wall](https://polyhaven.com/a/japanese_stone_wall), [roof_slates_02](https://polyhaven.com/a/roof_slates_02), [wood_peeling_paint_weathered](https://polyhaven.com/a/wood_peeling_paint_weathered), [riet_01](https://polyhaven.com/a/riet_01) (thatch, by Rob Tuytel). By Amal Kumar, Charlotte Baglioni, Dario Barresi, Dimitrios Savva, Rico Cilliers and Rob Tuytel.
 
 ## Land survey
 
@@ -113,7 +111,7 @@ name.
 | [three.js](https://threejs.org) | three.js authors | MIT |
 | [Vite](https://vite.dev) | Vite team | MIT (build tool) |
 | [Blender](https://www.blender.org) | Blender Foundation | GPL (a tool, used to prepare and convert models; none of its code ships) |
-| [Unreal Engine 5.9](https://www.unrealengine.com) | Epic Games | Unreal Engine EULA (a tool, used to model and export the room's furniture, the lantern works and the summit pavilion; no engine code or Epic content ships) |
+| [Unreal Engine 5.9](https://www.unrealengine.com) | Epic Games | Unreal Engine EULA (a tool, used to model and export the room's furniture and the lantern works; no engine code or Epic content ships) |
 | Mesh | your own language (`mesh-lang.zip`) | MIT (a tool: `work/mesh/lake.world`, run by `work/ice_map.mjs`, works out where the lake freezes and thaws first; only the resulting picture ships) |
 | glTF Transform, FBX2glTF | their authors | MIT / BSD (build tools) |
 
@@ -152,7 +150,7 @@ and fires, frogs, cicadas and some of the birds.
 
 ## Open questions
 
-- **Five packs added in December 2026: author and licence unconfirmed** (rally trees, VOC ship, firewood, barrel, Japanese
+- **Three packs added in December 2026: author and licence unconfirmed** (rally trees, VOC ship, Japanese
   bridge). None of the archives holds a licence file. Find the pages they came from and fill them in here and in
   `src/data/credits.js`; until then treat them as not cleared for a public or commercial release.
 - **Grandma’s house diorama: author and licence unconfirmed.** Find the page it was downloaded from and fill in both

@@ -1,7 +1,7 @@
 # Yūgure — a valley at dusk
 
 A small place to live in for a while. A cherry-blossom treehouse on a knoll, a mirror lake under
-alpine peaks, wooden huts with smoking chimneys, lanterns along the paths, cows in the meadow.
+alpine peaks, thatched farmhouses with smoke over the ridge, lanterns along the paths, cows in the meadow.
 Everything runs in the browser with three.js. There is no game engine.
 
 It opens with a story, **A light left burning**: Ren comes home after fifteen years with a broken lantern frame in his bag.
@@ -29,7 +29,7 @@ Your progress is saved in the browser: the time, day, season, journal and where 
 | Moves | Number keys **1–9, 0, -, =** do a move straight away (**1** jumps). **G** (or the Moves button) lists them all: sit in the grass, kneel, stretch, strut, stick tricks, trip, flop and play dead. Walk to stop. These are your Mixamo clips |
 | Swim | Walk to the end of the dock and **E** dives in, or wade out past your depth. WASD to swim, Shift to go faster; head for the shore to climb out |
 | The lantern works | A Meiji-style brick mill with a sawtooth tiled roof, up the gravel lane off the meadow lane east of the village. It is at work when you come: the steam engine turns the flywheel and the line shaft, belts drive four timber stamps, the beater vat and the calender that presses the wet paper, and finished lanterns travel round the hall on hooks. The lever by the engine (**E**) stops and starts it. **E** at a workbench to sit and make a paper lantern (it goes in your journal). The wall clock keeps the valley's time |
-| Hike the ridge | The trail leaves the east lake path and climbs the hill north of the lake in switchbacks, with marker posts, stepping stones, signposts and stone lanterns. **E** at the trailhead and he walks it himself (any move key takes over). On top: a pavilion on a stone terrace (sit and take in the view; time drifts), a brass scope that looks across to the treehouse, a cairn, a campfire to light and sit by, and at night **E** to lie back and watch the stars. **E** at the top to hike back down |
+| Hike the ridge | The trail leaves the east lake path and climbs the hill north of the lake in switchbacks, with waymark stakes, guide posts brushed with the names of the paths, stone lanterns and a little Jizō in his board shelter. **E** at the trailhead and he walks it himself (any move key takes over). On top: a thatched resting place on a terrace of field stones (sit and take in the view; time drifts), a brass scope that looks across to the treehouse, a cairn, a campfire to light and sit by, and at night **E** to lie back and watch the stars. **E** at the top to hike back down |
 | Nao's lantern | The story's thread, shown at the top right: the works, then the bench, then the beacon on the ridge |
 | The islet | An arched bridge leaves the lake path west of the dock. A log to sit on, a stone lantern, a blossom tree and water on every side; swim under the arch, or walk round it on the ice |
 | Pet the animals | Walk up to the horse or a cow that is standing still and press **E** |
@@ -42,7 +42,7 @@ Your progress is saved in the browser: the time, day, season, journal and where 
 | Shake trees, gather peaches | **E** next to a peach tree. Blossoms burst out, peaches drop and roll, and you pick them up with **E**. Blossom trees can be shaken too, just for the petals |
 | Rest | The porch bench on the treehouse deck. Time drifts by while you sit |
 | The treehouse room | Walk in through the door (it swings open as you come near). Inside: a patchwork-quilt bed, a round table with an oil lamp and a mug of tea, a chair, an armchair with a wool throw, a bookshelf, a chest, a rug, your hat on the peg rail, a guitar, fairy lights, a wood stove with a flickering fire (its chimney smokes outside), a log basket, curtains, a shelf of jars, a sheepskin and drying herbs. **I** or the Home button takes you straight in. The camera frames the room from inside. **E** by the chair or the armchair to sit |
-| Sleep | **E** beside the bed. He climbs under the quilt and dozes off; he wakes in the morning light from the round window. Every 3 days the season turns |
+| Sleep | **E** beside the bed, or in the straw of the cattle barn when the rain or the dark catches him out. He climbs under the quilt and dozes off; he wakes in the morning light from the round window. Every 3 days the season turns |
 | Weather & time | **R** toggles rain. **Y** jumps to the next season. Hold **T** to make time pass faster |
 | Music & sound | **P** opens the Music & sound panel (also the ♪ Music button, bottom right): volume, music and nature levels, music speed (0.5–2×), how fast the day passes (0.5–4×), and a box for your own Spotify or YouTube Music link |
 | Other | **M** sound on/off, **B** about & credits, **H** hide help, **Esc** closes a panel. Add `?fps` to the address for a frame-rate meter |
@@ -83,7 +83,7 @@ Rain comes on its own on some days. In winter the lake freezes from bank to bank
   - The Hotaka range above Kamikochi, from survey data, with snow couloirs and alpenglow.
   - 170k instanced grass blades with wind and trampling, and wildflowers.
   - A recursive tree generator for the blossom and peach trees.
-  - The treehouse, huts, lanterns, fence and dock.
+  - The fence and the dock.
   - The treehouse room (`public/models/treehouse_interior.glb`) was modelled in Unreal Engine 5.9 with Geometry
     Script, from Python driven over the Unreal MCP connection. `work/unreal/` holds the scripts:
     - materials;
@@ -101,8 +101,8 @@ Rain comes on its own on some days. In winter the lake freezes from bank to bank
   - None of it uses Epic or Fab content, only procedural shapes, colours and noise. The game keeps Unreal's
     colours by material name, adds those maps, and lets the occlusion dim direct lamp and fire light too.
   - The lantern works (`public/models/factory.glb`, `src/world/factory.js`) was also modelled in Unreal (`work/unreal/factory.py`): brick walls in stretcher bond with sawtooth gables, a kawara-tiled sawtooth roof over steel trusses, a stone plinth and steps, an entrance canopy with chōchin and a noren, a boiler and chimney, a steam engine and flywheel, a line shaft with belts to a paper press and a conveyor, drying racks, a glazed office, a wall clock, lamps, pipes and stock. Its brick and concrete were rendered from Unreal material graphs and its occlusion baked against the whole hall. It stands on a levelled yard cut into the meadow slope.
-  - The summit lookout (`public/models/summit.glb`, `work/unreal/pavilion.py`) is an azumaya, the open pavilion of Japanese hill paths: a coursed-stone terrace with steps, cedar posts, benches on three sides and a hipped kawara roof, with a brass scope, also with baked occlusion. The peak is levelled for it and a vista is cut through the trees below.
-  - Blender modelled the trail props (`public/models/props_trail.glb`: marker posts, signposts with arrow boards, a stone tōrō, faceted granite boulders, a cairn, a log bench, a campfire ring, stepping stones) and the works' yard (`props_factory.glb`: woodpile, handcart, fire buckets, bamboo rack, coal, rain tub, lantern-maker's benches and stools), weathered with moss and dirt in vertex colours.
+  - The hamlet (`public/models/hamlet.glb`, `work/blender/hamlet.py`) and everything along the ways (`public/models/wayside.glb`, `work/blender/wayside.py`: the azumaya on the ridge, a kasuga-style and a snow-viewing stone lantern, guide posts, the Jizō, hearth, beacon, cattle barn, wood stacks, casks, fishing things) were modelled in Blender for the valley's own period, with occlusion baked there; `src/world/craft.js` joins and dresses them. The .blend files are kept in `work/blender/blend/`. The peak is levelled for it and a vista is cut through the trees below.
+  - The same file holds the works' yard (a daihachi handcart with the day's paper, rain tubs with their fire pails, bamboo for the hoops, coal) and the tea bench under its paper umbrella by the lake; `props_factory.glb` has the lantern-makers' benches and stools.
   - `src/render/aged.js` and `patina.js` wear the buildings: scanned surfaces laid over the models in the shader (the grain runs along each board), then soot under roofs, damp at floors, rain runs, dust, and paint that has peeled where it would. `?noage` turns it off.
   - `millworks.js`: the machines of the works, built from `life.js`'s small kit of bevelled boxes, lathed parts, gears, wheels and belts, all geared to one crank angle.
   - `homelife.js`: what stirs in the rooms by itself. Lamps swing on their hooks, curtains, herbs and washing move in the air, kettles steam, clocks keep the valley's time, and sunbeams stand in the windows with dust in them. The clock, washing, rug, sheepskin and drying boards come from Blender (`work/blender/home_props.py`).

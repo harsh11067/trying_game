@@ -29,6 +29,7 @@ import { Nature } from './world/nature.js';
 import { Boats } from './systems/boat.js';
 import { CedarWood } from './world/cedarwood.js';
 import { raiseShrine } from './world/shrine.js';
+import { Barn } from './world/barn.js';
 import { Shore } from './world/shore.js';
 import { loadBridge } from './world/bridge.js';
 import { Ships } from './world/ships.js';
@@ -138,6 +139,7 @@ async function build() {
   // the lantern works (Unreal) with its yard props (Blender), and the ridge trail with the lookout on its summit
   app.factory = new Factory(scene, app.terrain, app.colliders);
   app.trail = new Trail(scene, app.terrain, app.colliders);
+  app.barn = new Barn(scene, app.terrain, app.colliders);
   // the lighthouse on the western headland (Blender) with the keeper's room furnished in Unreal
   app.lighthouse = new Lighthouse(scene, app.terrain, app.colliders);
   // grandma's house on the lake's north shore
@@ -154,13 +156,15 @@ async function build() {
     loader.loadAsync(import.meta.env.BASE_URL + 'models/home_props.glb').then((g) => { homeProps = g.scene; }).catch((e) => console.warn('the clock and the washing did not load', e)),
     new THREE.TextureLoader().loadAsync(import.meta.env.BASE_URL + 'textures/khata/kilim.webp').then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; kilim = t; }).catch(() => {}),
     app.lighthouse.load(loader).catch((e) => console.warn('lighthouse did not load', e)),
+    app.village.load(loader).catch((e) => console.warn('the village did not load', e)),
     app.khata.load(loader).catch((e) => console.warn('grandma’s house did not load', e)),
     app.factory.load(loader).catch((e) => console.warn('lantern works did not load', e)),
     loadBridge(app, loader).catch((e) => console.warn('the bridge did not load', e)),
     app.trail.load(loader).catch((e) => console.warn('ridge trail did not load', e)),
+    app.barn.load(loader).catch((e) => console.warn('the barn did not load', e)),
     app.ships.load(loader).catch((e) => console.warn('ships did not load', e)),
   ]);
-  app.updaters.push((dt) => app.ships.update(dt, env, camera));
+  app.updaters.push((dt) => app.ships.update(dt, env, camera), (dt) => app.barn.update(dt, camera.position));
   new Story(app); await app.story.load(loader);
   app.lanternSpots.push(...(app.factory.yardLanterns || []), ...app.trail.lanternSpots);
   app.lampLights = [];
@@ -210,7 +214,7 @@ async function build() {
   await step('calling the animals home…', 84);
   // perches for robins: lantern caps, fence-side posts, the dock, limbs, the treehouse rail
   const perches = [];
-  for (const l of app.lanternSpots) perches.push({ pos: l.clone().add(new THREE.Vector3(0, 0.6, 0)) });
+  for (const l of app.lanternSpots) if (!l.noPerch) perches.push({ pos: l.clone().add(new THREE.Vector3(0, l.perch ?? 0.6, 0)) });
   for (const p of [...app.treehouse.perches, ...app.shoreTree.perches]) perches.push({ pos: p.clone() });
   for (const t of app.orchard.trees) { const tip = t.obj.tips[3]; if (tip) perches.push({ pos: tip.p.clone().multiplyScalar(1.15).add(t.pos) }); }
   app.birdPerches = perches;
@@ -223,22 +227,22 @@ async function build() {
   app.heron.onStrike = (p) => { app.lake.addRipple(p.x, p.z, 0.8); if (p.distanceTo(camera.position) < 40) audio.plop(); };
   app.heron.onTakeOff = (p) => { app.lake.addRipple(p.x, p.z, 1.2); if (p.distanceTo(camera.position) < 45) { audio.flap(); setTimeout(() => audio.flap(), 380); } };
   app.heron.onLand = (p) => app.lake.addRipple(p.x, p.z, 0.7);
-  // set pieces prepared in Blender: the old barn by the western pasture
+  // boulders, wildflowers, the two old trees and the pines, the fishing things by the dock
   app.props = new Props(scene, loader, app.terrain, app.colliders);
   await Promise.all([app.birds.ready, app.animals.ready, app.heron.ready, app.props.ready, app.rig?.ready]);
   // small props never show in the lake's mirror: skip them in the reflection pass
-  app.lake.hiddenDuringReflection.push(...[app.props.camp, app.props.bucket, ...(app.props.flowerMeshes || [])].filter(Boolean));
+  app.lake.hiddenDuringReflection.push(...(app.props.fishing || []), ...(app.props.flowerMeshes || []));
   // The reflection keeps to the big shapes: hills, forest, mountains, sky, the lighthouse, the cabins and the dock, the
   // sea stacks, him. Things inland or small were drawn a second time there for nothing (400 draws by the lighthouse).
-  app.lake.hiddenDuringReflection.push(app.cedar?.group, app.factory?.root, app.trail?.group, app.props?.group, app.treehouse?.root,
+  app.lake.hiddenDuringReflection.push(app.cedar?.group, app.barn.root, app.factory?.root, app.trail?.group, app.props?.group, app.treehouse?.root,
     ...app.orchard.trees.map((t) => t.group), ...app.blossoms.map((b) => b.group),
     () => app.animals?.list.map((a) => a.holder) ?? [], () => app.lighthouse?.far ?? [], app.khata?.inner);
   app.boats = new Boats(app, scene);
-  app.nature = await loader.loadAsync(import.meta.env.BASE_URL + 'models/nature.glb').then((g) => new Nature(app, scene, g)).catch((e) => { console.warn('scanned rocks and plants did not load', e); return null; });
+  app.nature = await loader.loadAsync(import.meta.env.BASE_URL + 'models/nature.glb').then((g) => new Nature(app, scene, g)).catch((e) => { console.warn('scanned rocks and plants did not load', e); return null; }); await app.nature?.lay(loader, scene);
   app.lake.hiddenDuringReflection.push(...(app.nature?.pools.flatMap((p) => p.meshes) || []));
   // small far things drop out of every pass (farcull.js)
   app.farCull = new FarCull();
-  app.farCull.add(app.factory?.root, app.trail?.group, app.props?.group, app.village?.root, app.cedar?.group, app.treehouse?.root,
+  app.farCull.add(app.nature?.lakeside, app.factory?.root, app.barn.root, app.trail?.group, app.props?.group, app.village?.root, app.cedar?.group, app.treehouse?.root,
     app.lighthouse?.root, app.khata?.root, app.shore?.group, ...app.orchard.trees.map((t) => t.group), ...app.blossoms.map((b) => b.group),
     () => app.animals?.list.map((a) => a.holder) ?? []);
 
@@ -293,7 +297,7 @@ async function build() {
   app.colliders.settle((x, z) => app.terrain.height(x, z));
   // prints, spray, snow banks, and snow and wet on whatever stands in the open
   app.tracks = new Tracks(renderer, app.terrain); app.kick = new Kick(scene, app.terrain); app.banks = new Banks(scene, app.terrain); app.lake.hiddenDuringReflection.push(app.kick.mesh, app.banks.group);
-  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app);
+  const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.barn.root, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.nature?.lakeside, app.story.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app);
   // the mill's walls and floors, and the khata's: one shadow each. What turns, swings or comes and goes keeps its own
   { const F = app.factory, P = F.parts || {}, K = app.khata; for (const [r, no] of [[F.root, [F.works?.root, F.leverArm, P.hh?.o, P.hm?.o]], [K.root, [K.wheel, K.sway, ...(K.doors || []).map((d) => d.piv)]]]) oneShadow(r, (o) => no.includes(o) || /lantern/i.test(o.name)); }
   app.life = new HomeLife(app, homeProps, kilim); app.camera = camera; app.places = new Places(app, audio); if (homeProps && app.factory.works) app.factory.dryingBoards(homeProps, app.life.mat); weather(outdoors);
@@ -379,7 +383,7 @@ function updateLighting(dt = 0) {
   // the sun, or the moon once it is dark, is the key light; pi turns 'how bright a white wall looks' into light
   const moon = env.sunDir.y < -0.05, lightDir = moon ? env.moonDir : env.sunDir;
   rig.update(dt, env, lightDir, app.focus || camera.position, camera);
-  const indoors = Math.max(app.treehouse?.insideW || 0, 0.7 * (app.factory?.insideW || 0), 0.9 * (app.lighthouse?.insideW || 0), 0.85 * (app.khata?.insideW || 0));
+  const indoors = Math.max(app.treehouse?.insideW || 0, 0.7 * (app.factory?.insideW || 0), 0.9 * (app.lighthouse?.insideW || 0), 0.85 * (app.khata?.insideW || 0), 0.6 * (app.barn?.insideW || 0));
   sun.intensity = Math.PI; if (moon) sun.color.copy(env.moonLight).multiplyScalar(THREE.MathUtils.smoothstep(-env.sunDir.y, 0.05, 0.16) * (1 - env.rain * 0.6)); else sun.color.copy(p.sun).multiplyScalar(THREE.MathUtils.smoothstep(env.sunDir.y, -0.045, 0.02) * (1 - env.rain * 0.75));
   // the shade is lit by the whole sky (the environment map the sky is painted into); a little of it by the ground around
   scene.environmentIntensity = 1.15 * (1 - 0.72 * indoors);
@@ -524,7 +528,7 @@ function frame(ts) {
     if (player.swimming && !app.toldSwim && !app.activities.active) { app.toldSwim = true; app.activities.toast('Swimming. WASD to swim, Shift to go faster; head for the shore to climb out.', 4.5); }
     else if (player.swimming) app.toldSwim = true;
     const extra = player.w.mode === 'dangle' || player.w.mode === 'sit' || player.w.mode === 'row' ? -0.45 : 0;
-    app.cam.setRoom(app.treehouse.isInside(player.pos) ? app.treehouse : app.factory?.isInside(player.pos) ? app.factory : app.lighthouse?.isInside(player.pos) ? app.lighthouse : app.khata?.isInside(player.pos) ? app.khata : null);
+    app.cam.setRoom(app.treehouse.isInside(player.pos) ? app.treehouse : app.factory?.isInside(player.pos) ? app.factory : app.lighthouse?.isInside(player.pos) ? app.lighthouse : app.khata?.isInside(player.pos) ? app.khata : app.barn.isInside(player.pos) ? app.barn : null);
     player.indoors = !!app.cam.room;
     if (!app.debugCam) app.cam.update(dt, input, player.pos, player.yaw, player.w.speed > 0.3, extra);
     // a mouse drag while seated hands the view back to the free camera

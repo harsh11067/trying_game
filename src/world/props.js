@@ -1,7 +1,6 @@
 // Placed third-party set pieces, each prepared in Blender (work/blender/*.py) and shrunk with
 // work/blender/optimize.mjs:
-//  · the old weathered barn at the east edge of the western pasture
-//  · a camp table with log stools and a picnic in front of the south-east hut, a bucket by the dock
+//  · a pail, a creel and two rods by the dock (work/blender/wayside.py)
 //  · mossy boulders (diorama rocks, subdivided + displaced in Blender) on the shore, knolls and slope
 //  · wildflower drifts — lupines, chamomile, lilies, buttercups, cranesbill — from the diorama atlas
 //  · hero trees: a big old spreading tree on two open knolls, a ponderosa stand on the north-east slope
@@ -9,10 +8,10 @@
 // its own autumn colours, and drops its leaves under snow; flowers bloom spring→summer.
 import * as THREE from 'three';
 import { treeUniforms } from './trees.js';
-import { CABINS, DOCK } from './layout.js';
+import { BANK, BARN, CABINS, HOUSES, houseBareDist } from './layout.js';
+import { wayside } from './craft.js';
 import { mulberry32, clamp } from '../core/noise.js';
 
-const BARN = { x: -88, z: 36, yaw: 1.25, hx: 9.4, hz: 7.9 };
 // two open knolls (local prominence ~1.5 m, ≥25 m from paths, huts and other hero trees)
 const OLD_TREES = [{ x: 112, z: 60, yaw: 0.7, s: 1.0 }, { x: -152, z: 0, yaw: 2.4, s: 0.8 }];
 // open, gently sloping meadow between the lake's east end and the forest edge
@@ -61,9 +60,8 @@ export class Props {
     };
     const load = (f, fn) => loader.loadAsync(import.meta.env.BASE_URL + 'models/' + f).then((g) => fn.call(this, g.scene)).catch((e) => console.warn('props failed', f, e));
     // flowers go in last among the small pieces so the solid ones' colliders keep drifts out of them
-    const solids = Promise.all([load('camp.glb', this.placeCamp), load('bucket.glb', this.placeBucket), load('boulders.glb', this.placeBoulders)]);
+    const solids = Promise.all([wayside(loader).then((w) => this.placeFishing(w)).catch((e) => console.warn('props failed', 'fishing', e)), load('boulders.glb', this.placeBoulders)]);
     this.ready = Promise.all([
-      load('barn.glb', this.placeBarn),
       solids.then(() => load('wildflowers.glb', this.placeFlowers)),
       load('oldtree.glb', this.placeOldTrees),
       Promise.all(['ponderosa.glb', 'ponderosa_shadow.glb'].map((f) => loader.loadAsync(import.meta.env.BASE_URL + 'models/' + f)))
@@ -179,65 +177,13 @@ export class Props {
     return out;
   }
 
-  // ------------------------------------------------------------ barn
-  placeBarn(barn) {
-    // sit it on the average ground of its footprint, slightly sunk so the scanned base slab
-    // disappears into the meadow on the uphill side
-    const c = Math.cos(BARN.yaw), s = Math.sin(BARN.yaw);
-    let sum = 0, n = 0;
-    for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [0.5, 0], [-0.5, 0]]) {
-      const lx = u * BARN.hx, lz = v * BARN.hz;
-      sum += this.terrain.height(BARN.x + lx * c + lz * s, BARN.z - lx * s + lz * c); n++;
-    }
-    barn.position.set(BARN.x, sum / n - 0.18, BARN.z);
-    barn.rotation.y = BARN.yaw;
-    this.solid(barn);
-    this.group.add(barn);
-    // its walls as they really stand (the scan is not square to its own middle): the extent of everything at body height
-    barn.updateMatrixWorld(true);
-    const inv = barn.matrixWorld.clone().invert(), v = new THREE.Vector3(), bx = [1e9, -1e9, 1e9, -1e9], xs = [], zs = [];
-    barn.traverse((o) => { if (!o.isMesh) return; const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); const g = v.y - this.terrain.height(v.x, v.z); if (g < 0.3 || g > 2.1) continue; v.applyMatrix4(inv); xs.push(v.x); zs.push(v.z); } });
-    xs.sort((a, b) => a - b); zs.sort((a, b) => a - b); const q = (a, k) => a[Math.floor((a.length - 1) * k)];
-    [bx[0], bx[1], bx[2], bx[3]] = xs.length ? [q(xs, 0.002), q(xs, 0.998), q(zs, 0.002), q(zs, 0.998)] : [-BARN.hx, BARN.hx, -BARN.hz, BARN.hz];
-    v.set((bx[0] + bx[1]) / 2, 0, (bx[2] + bx[3]) / 2).applyMatrix4(barn.matrixWorld);
-    this.colliders.addBox(v.x, v.z, (bx[1] - bx[0]) / 2, (bx[3] - bx[2]) / 2, BARN.yaw, 'barn');
-    this.barn = barn;
-  }
-
-  // ------------------------------------------------------------ camp + bucket
-  placeCamp(camp) {
-    // in front of the south-east hut, right of its door, long side parallel to the wall
-    const c = CABINS[0], D = 4.2 * c.s;
-    const lx = 1.3, lz = D / 2 + 3.3, cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
-    const x = c.x + lx * cs + lz * sn, z = c.z - lx * sn + lz * cs, yaw = c.yaw + Math.PI / 2 + 0.12;
-    camp.position.set(x, this.footY(x, z, 0.7, 1.05, yaw) - 0.02, z);
-    camp.rotation.y = yaw;
-    this.solid(camp);
-    this.group.add(camp);
-    camp.updateMatrixWorld(true);
-    this.colliders.addBox(x, z, 0.75, 1.12, yaw, 'table');
-    // each stool sits on its own patch of ground
-    const p = new THREE.Vector3();
-    for (const name of ['stool0', 'stool1']) {
-      const st = camp.getObjectByName(name);
-      if (!st) continue;
-      st.getWorldPosition(p);
-      const g = this.terrain.height(p.x, p.z) - 0.03;
-      st.position.y += g - (p.y - 0); // node origin is its base centre after rebase in Blender
-      this.colliders.addCircle(p.x, p.z, 0.24, 'stool');
-    }
-    this.camp = camp;
-  }
-  placeBucket(bucket) {
-    // on the bank beside the land end of the dock, away from the path and the lantern
-    let x = DOCK.x - 2.1, z = DOCK.z + 4.8;
-    for (let i = 0; i < 8 && this.terrain.height(x, z) < 0.2; i++) z += 0.6;
-    bucket.position.set(x, this.terrain.height(x, z) - 0.02, z);
-    bucket.rotation.set(0.04, 2.1, -0.03);
-    this.solid(bucket, { rough: 0.55, metal: 0.35 });
-    this.group.add(bucket);
-    this.colliders.addCircle(x, z, 0.22, 'bucket');
-    this.bucket = bucket;
+  // ------------------------------------------------------------ by the water
+  // a pail, a creel and two rods in their rest, on the trodden bank by the land end of the dock, the rods lying along the shore
+  placeFishing({ kit }) {
+    const { x, z } = BANK, H = (a, b) => this.terrain.height(a, b);
+    const yaw = Math.PI + 0.22, c = Math.cos(yaw), s = Math.sin(yaw), y = H(x, z) - 0.015, ax = new THREE.Vector3(c * 1.2, H(x + c * 0.6, z - s * 0.6) - H(x - c * 0.6, z + s * 0.6), -s * 1.2).normalize(), az = new THREE.Vector3(s * 0.8, H(x + s * 0.4, z + c * 0.4) - H(x - s * 0.4, z - c * 0.4), c * 0.8).normalize(), up = az.clone().cross(ax).normalize(); az.copy(ax).cross(up);
+    const meshes = kit.join([['WS_Fishing', new THREE.Matrix4().makeBasis(ax, up, az).setPosition(x, y, z)]], 'fishing', this.group, true); this.fishing = meshes;
+    const at = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c], C = this.colliders; { const [a, b] = at(0, 0); C.addCircle(a, b, 0.19, 'bucket', y - 1, y + 0.42); } { const [a, b] = at(0.46, 0.06); C.addCircle(a, b, 0.17, 'bucket', y - 1, y + 0.3); } { const [a, b] = at(0.78, -0.3); C.addBox(a, b, 1.85, 0.06, yaw, 'rods', y - 1, y + 0.82); }
   }
 
   // ------------------------------------------------------------ boulders
@@ -272,15 +218,7 @@ export class Props {
     this.foliage(mat, { kind: 'flower' });
     const rnd = mulberry32(4242), T = this.terrain;
     const lists = Object.fromEntries(Object.keys(FLOWERS).map((k) => [k, []]));
-    const huts = CABINS.map((c) => ({ ...c, W: 5.2 * c.s + 1.2, D: 4.2 * c.s + 1.2 }));
-    const inHut = (x, z) => huts.some((c) => {
-      const dx = x - c.x, dz = z - c.z, cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
-      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      return Math.abs(lx) < c.W / 2 && Math.abs(lz) < c.D / 2;
-    }) || (() => {
-      const dx = x - BARN.x, dz = z - BARN.z, cs = Math.cos(BARN.yaw), sn = Math.sin(BARN.yaw);
-      return Math.abs(dx * cs - dz * sn) < BARN.hx + 0.6 && Math.abs(dx * sn + dz * cs) < BARN.hz + 0.6;
-    })();
+    const inHut = (x, z) => houseBareDist(x, z) < 0.5
     // keep clear of anything solid already placed (hay bales, lanterns, fences, forest rocks, boulders)
     const near = [];
     const solid = (x, z) => {
@@ -311,17 +249,11 @@ export class Props {
       }
     };
     // lupine drifts along the sides of every hut and the barn
-    for (const c of CABINS) {
-      const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), W = 5.2 * c.s;
+    for (const c of [...CABINS, BARN]) {
+      const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), W = HOUSES[c.kind][0] * 2;
       for (const side of [-1, 1]) {
         const lx = side * (W / 2 + 1.8), lz = 0.4;
         patch(c.x + lx * cs + lz * sn, c.z - lx * sn + lz * cs, 2.4, 30, rnd() < 0.6 ? MIXES.lupine : MIXES.meadow);
-      }
-    }
-    {
-      const cs = Math.cos(BARN.yaw), sn = Math.sin(BARN.yaw);
-      for (const [lx, lz] of [[BARN.hx + 1.8, -4], [BARN.hx + 1.8, 3.5], [-BARN.hx - 1.8, 0], [2, BARN.hz + 1.8]]) {
-        patch(BARN.x + lx * cs + lz * sn, BARN.z - lx * sn + lz * cs, 3, 34, MIXES.lupine);
       }
     }
     // meadow flowers ringing the old trees just outside the drip line, shade flowers in the stand

@@ -116,7 +116,11 @@ class Part:
             p = v.co.copy(); k = 1 + rough * noise.noise(p * 0.8 + ph) + rough * 0.22 * noise.noise(p * 1.7 + ph); x, y, z = p.x * size[0] * k, p.z * size[1] * k, p.y * size[2] * k; y = max(y, -size[1] * (1 - flat)) if flat else y; v.co = G((c[0] + x * cs + z * sn, c[1] + y, c[2] - x * sn + z * cs))
         fs = list({f for v in r['verts'] for f in v.link_faces})
         for f in fs: f.smooth = True
+        self.face(fs, None, G(c))
         return self.tag(fs, key)
+    def face(self, fs, out=None, centre=None):
+        """which way these faces look: toward `out` (in the game's frame), or away from a centre"""
+        self.facing = getattr(self, 'facing', None) or []; self.facing += [(f, G(out) if out is not None else f.calc_center_median() - centre) for f in fs]
     def slab(self, key, outline, holes, z0, z1, place=lambda x, y, z: (x, y, z)):
         """a flat wall: an outline [(x, y)…] with holes, from z0 to z1"""
         fs = []; loops = [outline] + holes
@@ -132,6 +136,8 @@ class Part:
     def build(self, origin=(0, 0, 0), bevel=0.0, smooth=38, segs=1, scn=None):
         """→ object with its origin at `origin`"""
         clear(self.name, scn); me = bpy.data.meshes.new(self.name); bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        for f, n in getattr(self, 'facing', ()):          # open sheets have no inside: they face the way they were meant to
+            if f.is_valid and (f.normal_update() or f.normal).dot(n) < 0: f.normal_flip()
         for e in self.bm.edges:
             if e[self.sharp] and (len(e.link_faces) != 2 or e.calc_face_angle(0) < 0.7): e[self.sharp] = 0.0
         bmesh.ops.translate(self.bm, vec=-G(origin), verts=self.bm.verts); self.bm.to_mesh(me); self.bm.free()

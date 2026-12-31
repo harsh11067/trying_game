@@ -1,13 +1,14 @@
-// The ridge trail and its summit (HIKE in layout.js). Along the trail: weathered cedar marker posts with the red
-// band of the valley's lanterns, stepping stones on the steep pitches, mossy granite boulders off the path, and
-// signposts with arrow boards at the trailhead and where the lake trail leaves the lane; stone lanterns (toro) light
-// the trailhead and the top. On the peak stands an azumaya, the open pavilion of Japanese hill paths, on a raised
-// stone terrace, with benches facing the lake and a brass scope; beside it a cairn, and a campfire ring with a log
-// bench on the flattest ground nearby. Props from Blender (props_trail.glb); the pavilion from Unreal (summit.glb,
-// its occlusion baked there).
+// The ridge trail and its summit (HIKE in layout.js). Along the trail: split chestnut stakes with a band of red earth, stepping stones
+// on the steep pitches, mossy boulders off the path, and guide posts at the trailhead and where the lake trail leaves the lane; a
+// small Jizo in his shelter watches over whoever sets out, stone lanterns light the trailhead and the top. On the peak stands an
+// azumaya, the open thatched resting place of Japanese hill paths, on a terrace of field stones, with benches on three sides and a
+// brass scope; beside it a cairn, and a fire ring with a kettle over it and a split log to sit on, on the flattest ground nearby.
+// All modelled in Blender for this path (work/blender/wayside.py, the .blend beside it) and dressed like the hamlet (craft.js).
 import * as THREE from 'three';
-import { HIKE, PATHS, PATH_SAMPLES, WATER_LEVEL, LAKE, TREEHOUSE, ISLE } from './layout.js';
+import { HIKE, PATHS, PATH_SAMPLES, WATER_LEVEL, LAKE, TREEHOUSE, ISLE, JIZO } from './layout.js';
 import { mulberry32, clamp } from '../core/noise.js';
+import { oneShadow } from '../render/still.js';
+import { at as put, wayside } from './craft.js';
 
 const V = THREE.Vector3;
 const PAV = HIKE.lookout;                                // on the peak
@@ -36,6 +37,7 @@ export class Trail {
     const st = P(0, 3.0); st.y = 0;
     colliders.addSurface(st.x, st.z, 1.0, 0.8, this.pavYaw, (lx, lz) => this.pavY + 0.02 - 0.26 * (clamp(Math.floor((lz + 0.8) / 0.32), 0, 4) + 1), 'steps');
     colliders.addBox(PAV.x, PAV.z, 2.22, 2.22, this.pavYaw, 'terrace', -1e9, this.pavY - 0.45);
+    for (const sx of [-1.12, 1.12]) for (const [lz, dy] of [[2.52, 0.6], [3.16, 1.12]]) { const q = P(sx, lz); colliders.addBox(q.x, q.z, 0.06, 0.32, this.pavYaw, 'terrace', -1e9, this.pavY - dy); }      // the stones either side of the steps
     for (const [lx, lz] of [[-1.7, -1.7], [1.7, -1.7], [-1.7, 1.7], [1.7, 1.7]]) { const q = P(lx, lz); colliders.addCircle(q.x, q.z, 0.16, 'post', this.pavY - 0.45, 1e9); }
     for (const [lx, lz, hx, hz] of [[0, -1.5, 1.6, 0.25], [1.5, 0, 0.25, 1.6], [-1.5, 0, 0.25, 1.6]]) {
       const q = P(lx, lz); colliders.addBox(q.x, q.z, hx, hz, this.pavYaw, 'bench', this.pavY - 0.45, this.pavY + 1);
@@ -57,7 +59,7 @@ export class Trail {
     this.fireBench = new V(best.x + Math.sin(away) * 2.1, 0, best.z + Math.cos(away) * 2.1);
     this.fireBench.y = T.height(this.fireBench.x, this.fireBench.z);
     this.fireBenchYaw = away + Math.PI;     // facing the fire
-    colliders.addCircle(best.x, best.z, 0.75, 'campfire');
+    colliders.addCircle(best.x, best.z, 0.84, 'campfire');
     colliders.addBox(this.fireBench.x, this.fireBench.z, 0.95, 0.25, this.fireBenchYaw, 'logbench');
     // where things happen (the fire seat sits 26 cm toward the fire from the log's centre: hips over the log, knees to the fire)
     const out = new V(Math.sin(this.pavYaw), 0, Math.cos(this.pavYaw));
@@ -95,33 +97,12 @@ export class Trail {
   onTrail(p, r = 4) { const q = this.path[this.nearestIndex(p)]; return Math.hypot(q.x - p.x, q.z - p.z) < r; }
 
   async load(loader) {
-    const [props, summit] = await Promise.all([loader.loadAsync(import.meta.env.BASE_URL + 'models/props_trail.glb'), loader.loadAsync(import.meta.env.BASE_URL + 'models/summit.glb').catch(() => null)]);
-    const T = this.terrain, rnd = mulberry32(77);
-    const src = {};
-    props.scene.traverse((o) => { if (o.parent === props.scene) src[o.name] = o; if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    // instance a prop (a mesh, or a group of meshes) at many matrices: one draw per material
-    const inst = (node, mats) => {
-      if (!node || !mats.length) return;
-      node.updateMatrixWorld(true);
-      const inv = new THREE.Matrix4().copy(node.matrixWorld).invert();
-      node.traverse((o) => {
-        if (!o.isMesh) return;
-        const rel = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-        const im = new THREE.InstancedMesh(o.geometry, o.material, mats.length);
-        mats.forEach((m, i) => im.setMatrixAt(i, new THREE.Matrix4().multiplyMatrices(m, rel)));
-        im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere();
-        this.group.add(im);
-      });
-    };
-    const place = (node, x, z, yaw, s = 1, dy = 0) => {
-      const o = node.clone(); o.position.set(x, T.height(x, z) + dy, z); o.rotation.set(0, yaw, 0); o.scale.setScalar(s);
-      this.group.add(o); return o;
-    };
-    const mtx = (x, y, z, yaw, s = 1) => new THREE.Matrix4().compose(new V(x, y, z), new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), yaw), new V(s, s, s));
+    const { kit, mats } = await wayside(loader), T = this.terrain, rnd = mulberry32(77), I = new THREE.Matrix4(), G = this.group, P = this.pavLocal, H = (x, z) => T.height(x, z);
+    this.toroGlow = mats.glow; this.embers = mats.embers;
     // marker posts every 32 m, alternating sides, the blaze turned to the path
-    const markers = [], steps = [[], [], []], rocks = [[], [], []];
-    // boulders: where they lie and how big (x, ground y, z, radius, turn). Nature puts photo-scanned rocks there; without them the plain ones stand
-    this.boulders = []; this.steps = []; const boulder = (v, x, y, z, yaw, sc) => { const s = [0.8, 0.45, 1.2][v] * sc; rocks[v].push(mtx(x, y, z, yaw, sc)); this.boulders.push({ x, y, z, s, q: new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), yaw) }); this.colliders.addCircle(x, z, s * 0.95, 'rock', y - 2, y + s * 0.58); };
+    const markers = []; let nStep = 0, nRock = 0;
+    // boulders: where they lie and how big (x, ground y, z, radius, turn). Nature puts photo-scanned rocks there
+    this.boulders = []; this.steps = []; const boulder = (v, x, y, z, yaw, sc) => { const s = [0.8, 0.45, 1.2][v] * sc; nRock++; this.boulders.push({ x, y, z, s, q: new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), yaw) }); this.colliders.addCircle(x, z, s * 0.95, 'rock', y - 2, y + s * 0.58); };
     let nextMark = 6, side = 1;
     for (let i = 1; i < this.path.length - 1; i++) {
       const p = this.path[i], q = this.path[i + 1];
@@ -129,17 +110,16 @@ export class Trail {
       if (this.dist[i] >= nextMark && p.y > WATER_LEVEL + 0.6) {
         nextMark += 32; side = -side;
         let x = p.x - (dz / L) * 1.6 * side, z = p.z + (dx / L) * 1.6 * side; if (this.pathNear(x, z, 1.35)) { side = -side; x = p.x - (dz / L) * 1.6 * side; z = p.z + (dx / L) * 1.6 * side; }
-        if (!this.pathNear(x, z, 1.35)) markers.push(mtx(x, T.height(x, z), z, Math.atan2(p.x - x, p.z - z)));
+        if (!this.pathNear(x, z, 1.35)) markers.push(['WS_Mark', put(x, H(x, z) - 0.02, z, Math.atan2(p.x - x, p.z - z) + (rnd() - 0.5) * 0.3).multiply(new THREE.Matrix4().makeRotationZ((rnd() - 0.5) * 0.09))]);
         this.colliders.addCircle(x, z, 0.12, 'marker');
       }
       // stepping stones up the steep pitches, set into the ground across the path
       const grade = (q.y - p.y) / L;
-      if (Math.abs(grade) > 0.2 && steps.flat().length < 70) {
-        const k = steps.flat().length % 3; this.steps.push({ x: p.x, z: p.z, y: T.height(p.x, p.z), s: 0.42 + rnd() * 0.12, yaw: Math.atan2(dx, dz) + Math.PI / 2 + (rnd() - 0.5) * 0.5 });
-        steps[k].push(mtx(p.x, T.height(p.x, p.z) - 0.07, p.z, Math.atan2(dx, dz) + Math.PI / 2 + (rnd() - 0.5) * 0.3, 0.9 + rnd() * 0.2));
+      if (Math.abs(grade) > 0.2 && nStep < 70) {
+        nStep++; this.steps.push({ x: p.x, z: p.z, y: T.height(p.x, p.z), s: 0.42 + rnd() * 0.12, yaw: Math.atan2(dx, dz) + Math.PI / 2 + (rnd() - 0.5) * 0.5 }); rnd(); rnd();
       }
       // boulders off the path on the hill, a few metres out, never on it
-      if (p.y > 8 && rnd() < 0.07 && rocks.flat().length < 18) {
+      if (p.y > 8 && rnd() < 0.07 && nRock < 18) {
         const off = 3.5 + rnd() * 4, sd = rnd() < 0.5 ? -1 : 1;
         const x = p.x - (dz / L) * off * sd, z = p.z + (dx / L) * off * sd;
         if (!this.pathNear(x, z, 2.6)) {
@@ -155,15 +135,17 @@ export class Trail {
       const x = ISLE.x + Math.cos(a) * (r + 0.1), z = ISLE.z + Math.sin(a) * (r + 0.1), v = [0, 1, 0, 2, 1][k % 5], sc = [0.62, 0.85, 0.5][v] * (0.85 + 0.35 * (Math.sin(k * 7.7) * 0.5 + 0.5));
       boulder(v, x, -0.12, z, k * 2.4, sc);
     }
-    inst(src.trail_post, markers);
-    const n0 = this.group.children.length; steps.forEach((m, k) => inst(src[`step_${k}`], m)); rocks.forEach((m, k) => inst(src[`boulder_${k}`], m)); this.plainBoulders = this.group.children.slice(n0);
-    this.markerCount = markers.length;
-    // signposts: at the trailhead (up the ridge / back to the lake) and at the lane (to the lake trail / the village)
-    const sign = (x, z, upTo, downTo) => {
-      const o = place(src.sign_post, x, z, 0);
-      const aim = (b, to) => { if (b) b.rotation.y = Math.atan2(-(to.z - z), to.x - x); };
-      aim(o.getObjectByName('sign_board_up'), upTo); aim(o.getObjectByName('sign_board_down'), downTo);
-      this.colliders.addCircle(x, z, 0.14, 'sign');
+    kit.join(markers, 'marks', G, true); this.markerCount = markers.length;
+    // guide posts, their boards pegged on toward where they lead, the words brushed on both faces
+    const words = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/signs.webp'); words.colorSpace = THREE.SRGBColorSpace; words.anisotropy = 8;
+    const ink = new THREE.MeshStandardMaterial({ map: words, transparent: true, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); ink.userData.noAge = ink.userData.noWeather = true; ink.name = 'ink';
+    const sign = (x, z, list) => {
+      const y = H(x, z), items = [], aim = (to) => Math.atan2(-(to.z - z), to.x - x); items.push(['WS_SignPost', put(x, y, z, aim(list[0][0]))]);
+      for (const [to, h, row] of list) {
+        const M = put(x, y + h, z, aim(to)); items.push(['WS_SignBoard', M]);
+        for (const f of [1, -1]) { const g = new THREE.PlaneGeometry(0.58, 0.145); const uv = g.attributes.uv; for (let i = 0; i < 4; i++) uv.setY(i, 1 - (row + 1 - uv.getY(i)) / 4); if (f < 0) g.rotateY(Math.PI); g.translate(f > 0 ? 0.36 : 0.31, 0, f > 0 ? 0.0995 : 0.0705).applyMatrix4(M); const m = new THREE.Mesh(g, ink); m.receiveShadow = true; m.name = 'words'; m.userData.noCover = true; G.add(m); }
+      }
+      this.colliders.addCircle(x, z, 0.14, 'sign'); return items;
     };
     // at the trailhead the props sit off the path's own line: a = along it, b = across (+ to the east side)
     const at = (a, b) => {
@@ -173,59 +155,21 @@ export class Trail {
       return [p.x + ux * f - uz * b, p.z + uz * f + ux * b];
     };
     const [sx, sz] = at(2.5, 3.0), ahead = this.path[Math.min(this.path.length - 1, 14)];
-    sign(sx, sz, ahead, new V(200, 0, -90));
-    sign(JUNCTION.x, JUNCTION.z, new V(200, 0, -90), new V(100, 0, -40));
-    // stone lanterns: a pair either side of the trail just past its start, and flanking the terrace steps on the peak
-    const toros = [at(6, 2.6), at(6, -2.6)];
-    for (const lx of [-1.45, 1.45]) { const q = this.pavLocal(lx, 4.3); toros.push([q.x, q.z]); }
-    toros.push(this.isle.toro);
-    for (const [x, z] of toros) {
-      place(src.stone_toro, x, z, this.pavYaw, 1.15, -0.04);
-      this.colliders.addCircle(x, z, 0.36, 'toro');
-      this.lanternSpots.push(new V(x, T.height(x, z) + 0.46, z));
-    }
-    props.scene.traverse((o) => { if (o.isMesh && o.material.name === 'ToroGlow') this.toroGlow = o.material; if (o.isMesh && o.material.name === 'Embers') this.embers = o.material; });
-    // the peak: cairn on the west shoulder, the campfire ring and its log bench
-    const cq = this.pavLocal(-3.6, -2.8); place(src.cairn, cq.x, cq.z, 0.4, 1.1, -0.05); this.colliders.addCircle(cq.x, cq.z, 0.55, 'cairn');
-    place(src.campfire, this.fire.pos.x, this.fire.pos.z, 0.3, 1, -0.03);
-    { // the split logs get real bark and grain, laid along their length
-      const tl = new THREE.TextureLoader(), get = (f, srgb) => { const t = tl.load(import.meta.env.BASE_URL + 'textures/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; }, wood = get('khata/beam.webp', 1), woodN = get('khata/beam_n.webp'), bark = get('trees/bark_oak.webp', 1);
-      src.log_bench.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(src.log_bench.matrixWorld).invert(), v = new V(), n = new V(), rel = new THREE.Matrix4();
-      src.log_bench.traverse((o) => { if (!o.isMesh || !/Bark|SplitWood/.test(o.material.name)) return; const g = o.geometry = o.geometry.toNonIndexed(), p = g.attributes.position, N = g.attributes.normal, uv = new Float32Array(p.count * 2), split = /Split/.test(o.material.name); rel.multiplyMatrices(inv, o.matrixWorld);
-        for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(rel); n.fromBufferAttribute(N, i).transformDirection(rel); const end = Math.abs(n.x) > 0.7; uv[i * 2] = end ? v.z / 0.7 : split ? v.z / 0.9 + 0.3 : Math.atan2(v.y - 0.3, v.z) * 0.35; uv[i * 2 + 1] = end ? v.y / 0.7 : v.x / (split ? 1.5 : 0.9); }
-        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); o.material = new THREE.MeshStandardMaterial(split ? { name: 'log-split', map: wood, normalMap: woodN, roughness: 0.85, color: '#a88a68' } : { name: 'log-bark', map: bark, bumpMap: bark, bumpScale: 2.5, roughness: 0.97, color: '#5b4738' }); });
-    }
-    place(src.log_bench, this.isle.x, this.isle.z, this.isle.yaw, 1, -0.04);
-    place(src.log_bench, this.fireBench.x, this.fireBench.z, this.fireBenchYaw, 1, -0.04);
-    // the pavilion
-    if (summit) {
-      const tl = new THREE.TextureLoader();
-      const ao = await tl.loadAsync(import.meta.env.BASE_URL + 'textures/ao/SM_YS_Pavilion.jpg').catch(() => null);
-      if (ao) { ao.flipY = false; ao.channel = 1; }
-      const grain = await tl.loadAsync(import.meta.env.BASE_URL + 'textures/room/grain.jpg').catch(() => null);
-      if (grain) { grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.repeat.set(1.2, 1.2); }
-      summit.scene.traverse((o) => {
-        if (!o.isMesh) return;
-        for (const k of Object.keys(o.geometry.attributes)) {
-          const a = o.geometry.attributes[k];
-          if (a.normalized || !(a.array instanceof Float32Array)) {
-            const f = new Float32Array(a.count * a.itemSize);
-            for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c);
-            o.geometry.setAttribute(k, new THREE.BufferAttribute(f, a.itemSize));
-          }
-        }
-        const m = o.material.clone(), key = (m.name || '').replace(/^MI_YG_/, '');
-        if (/^(Timber|DarkWood)$/.test(key) && grain) m.map = grain;
-        if (key === 'Kawara') { m.metalness = 0.15; m.roughness = 0.45; }
-        if (key === 'Brass') { m.metalness = 0.6; m.roughness = 0.35; }
-        if (ao && o.geometry.attributes.uv1) { m.aoMap = ao; m.aoMapIntensity = 1; }
-        o.material = m; o.castShadow = true; o.receiveShadow = true;
-      });
-      const g = summit.scene;
-      g.position.set(PAV.x, this.pavY, PAV.z); g.rotation.y = this.pavYaw;
-      this.group.add(g);
-      this.pavilion = g;
-    }
+    kit.join(sign(JUNCTION.x, JUNCTION.z, [[new V(200, 0, -90), 1.66, 1], [new V(100, 0, -40), 1.42, 2]]), 'crossing', G, true);
+    // the trailhead: a pair of stone lanterns either side of the way, the guide post, and the little Jizo looking across the path
+    const lamps = (list, dy = 1.12, perch = 0.63) => { for (const [x, z, r = 0.36] of list) { this.colliders.addCircle(x, z, r, 'toro'); const l = new V(x, H(x, z) + dy, z); l.perch = perch; this.lanternSpots.push(l); } }, turn = this.pavYaw;
+    const pair = [at(6, 2.6), at(6, -2.6)], jx = JIZO.x, jz = JIZO.z, [ox, oz] = at(11, 0), jy = Math.atan2(ox - jx, oz - jz), jh = Math.min(H(jx, jz), H(jx + Math.sin(jy) * 0.3, jz + Math.cos(jy) * 0.3)) - 0.03; this.jizo = new V(jx, jh, jz); this.colliders.addBox(jx, jz, 0.42, 0.33, jy, 'shelter', jh - 1, jh + 1.7);
+    this.spots.jizo = { stand: new V(jx + Math.sin(jy) * 1.05, 0, jz + Math.cos(jy) * 1.05), facing: jy + Math.PI }; this.spots.jizo.stand.y = H(this.spots.jizo.stand.x, this.spots.jizo.stand.z);
+    kit.join([...pair.map(([x, z], i) => ['WS_Toro', put(x, H(x, z) - 0.03, z, turn + i * 0.4)]), ...sign(sx, sz, [[ahead, 1.66, 0], [new V(200, 0, -90), 1.42, 1]]), ['WS_Jizo', put(jx, jh, jz, jy)]], 'trailhead', G, true); lamps(pair);
+    // the peak: lanterns at the foot of the steps, a cairn on the west shoulder, the fire ring and its log
+    const top = [-1.45, 1.45].map((lx) => { const q = P(lx, 4.3); return [q.x, q.z]; }), cq = P(-3.6, -2.8); this.colliders.addCircle(cq.x, cq.z, 0.55, 'cairn'); lamps(top);
+    const F = this.fire.pos, B = this.fireBench;
+    kit.join([...top.map(([x, z], i) => ['WS_Toro', put(x, H(x, z) - 0.03, z, turn + 0.2 + i * 0.5)]), ['WS_Cairn', put(cq.x, H(cq.x, cq.z) - 0.03, cq.z, 0.4)], ['WS_Fire', put(F.x, F.y - 0.02, F.z, 0.3)], ['WS_LogBench', put(B.x, B.y - 0.02, B.z, this.fireBenchYaw)]], 'peak', G, true);
+    // the islet: a low lantern with a broad cap for the snow to lie on, close by the water, and a log to sit on
+    const [tx, tz] = this.isle.toro; lamps([[tx, tz, 0.46]], 0.57, 0.52);
+    kit.join([['WS_Yukimi', put(tx, H(tx, tz) - 0.01, tz, 0.5)], ['WS_LogBench', put(this.isle.x, H(this.isle.x, this.isle.z) - 0.02, this.isle.z, this.isle.yaw)]], 'islet', G, true);
+    // the resting place itself
+    const g = this.pavilion = new THREE.Group(); g.name = 'azumaya'; g.position.set(PAV.x, this.pavY, PAV.z); g.rotation.y = this.pavYaw; G.add(g); kit.join([['WS_PavStone', I], ['WS_PavWood', I], ['WS_PavRoof', I]], 'azumaya', g); oneShadow(g);
     // flames for the campfire: three crossed cards with a licking shader, only while it burns
     const fm = this.flameMat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 }, uF: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
@@ -243,7 +187,7 @@ export class Trail {
         }`,
     });
     const flames = new THREE.Group();
-    for (let k = 0; k < 3; k++) { const q = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.0), fm); q.position.y = 0.48; q.rotation.y = k * Math.PI / 3; flames.add(q); }
+    for (let k = 0; k < 3; k++) { const q = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.86), fm); q.position.y = 0.46; q.rotation.y = k * Math.PI / 3; flames.add(q); }
     flames.position.copy(this.fire.pos); flames.visible = false;
     this.group.add(flames); this.flames = flames;
   }
@@ -252,14 +196,14 @@ export class Trail {
 
   update(env, dt, focus, audio) {
     const lamp = env.lampFactor;
-    if (this.toroGlow) this.toroGlow.emissiveIntensity = 0.2 + lamp * 3.2;
+    if (this.toroGlow) this.toroGlow.emissiveIntensity = lamp * (1.5 + 0.12 * Math.sin(env.elapsed * 6.7) * Math.sin(env.elapsed * 2.9));
     const lit = this.fire.lit;
     this.flameF = (this.flameF || 0) + ((lit ? 1 : 0) - (this.flameF || 0)) * Math.min(1, dt * (lit ? 0.8 : 1.5));
     if (this.flames) {
       this.flames.visible = this.flameF > 0.01;
       this.flameMat.uniforms.uTime.value = env.elapsed; this.flameMat.uniforms.uF.value = this.flameF * (0.85 + 0.15 * Math.sin(env.elapsed * 9.3));
     }
-    if (this.embers) this.embers.emissiveIntensity = 0.4 + this.flameF * 5.5;
+    if (this.embers) this.embers.emissiveIntensity = this.flameF * 5.5;
     this.fireSpot.indoor = 3.2 * this.flameF;
     this.fireSpot.flick = 0.8 + 0.12 * Math.sin(env.elapsed * 11.3) + 0.08 * Math.sin(env.elapsed * 23.1 + 1.7);
     // the fire burns down if you wander off down the hill

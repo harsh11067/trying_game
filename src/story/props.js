@@ -2,7 +2,6 @@
 // the beacon on the ridge, two cups, a folded blanket. All built here, in metres.
 import * as THREE from 'three';
 import { mulberry32 } from '../core/noise.js';
-import { fuse } from '../render/still.js';
 
 const V = THREE.Vector3;
 const base = import.meta.env.BASE_URL;
@@ -116,31 +115,13 @@ export function makeFlames(w, h, n = 5) {
   g.userData.mat = mat; return g;
 }
 
-// The beacon: an iron fire basket on three legs over a ring of stones, the kind that marked a pass at night.
-export function makeBeacon(firewood) {
-  const g = new THREE.Group(), rnd = mulberry32(19), iron = new THREE.MeshStandardMaterial({ color: '#4a3f38', roughness: 0.78, metalness: 0.55 });
-  iron.userData.rust = true;
-  const tube = (pts, r, closed = false, n = 24) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), n, r, 6, closed), iron);
-  const ring = (y, r, t) => { const o = mesh(new THREE.TorusGeometry(r, t, 6, 36), iron); o.rotation.x = Math.PI / 2; o.position.y = y; g.add(o); };
-  const Y = 1.12;                                              // the basket's floor
-  for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), P = (r, y) => new V(c * r, y, s * r); g.add(tube([P(0.1, Y - 0.02), P(0.24, Y + 0.03), P(0.35, Y + 0.2), P(0.42, Y + 0.44), P(0.5 + rnd() * 0.02, Y + 0.62)], 0.012)); }
-  ring(Y - 0.01, 0.12, 0.014); ring(Y + 0.12, 0.31, 0.012); ring(Y + 0.32, 0.395, 0.013); ring(Y + 0.54, 0.462, 0.016);
-  for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2 + 0.4, c = Math.cos(a), s = Math.sin(a), P = (r, y) => new V(c * r, y, s * r); g.add(tube([P(0.3, Y + 0.1), P(0.22, Y - 0.25), P(0.3, Y - 0.62), P(0.52, -0.06)], 0.024)); }
-  ring(Y - 0.42, 0.235, 0.012);
-  // stones round its feet
-  const rock = new THREE.MeshStandardMaterial({ color: '#8b867d', roughness: 0.96, map: load('textures/khata/plaster.webp') });
-  for (let k = 0; k < 13; k++) {
-    const q = new THREE.IcosahedronGeometry(0.17 + rnd() * 0.09, 2), p = q.attributes.position, sx = 1 + rnd() * 0.5, sy = 0.6 + rnd() * 0.3, o1 = rnd() * 9;
-    for (let i = 0; i < p.count; i++) { const v = new V().fromBufferAttribute(p, i), n = 1 + 0.13 * Math.sin(v.x * 17 + o1) * Math.cos(v.z * 13 + o1) + 0.08 * Math.sin(v.y * 29 + o1); v.multiplyScalar(n); v.x *= sx; v.y *= sy; p.setXYZ(i, v.x, v.y, v.z); }
-    q.computeVertexNormals(); const o = mesh(q, rock), a = (k / 13) * Math.PI * 2; o.position.set(Math.cos(a) * (0.66 + rnd() * 0.09), 0.04, Math.sin(a) * (0.66 + rnd() * 0.09)); o.rotation.y = rnd() * 6; g.add(o);
-  }
-  // split logs in the basket
-  const logs = new THREE.Group(); logs.position.y = Y + 0.03; g.add(logs);
-  if (firewood) for (let k = 0; k < 2; k++) { const f = firewood.clone(true); f.scale.multiplyScalar(k ? 0.8 : 1); f.rotation.y = 0.5 + k * 1.5; f.position.y = 0.02 + k * 0.17; logs.add(f); }
+// The beacon: an iron fire basket on three legs over a ring of stones, the kind that marked a pass at night, with split pine standing
+// in it (WS_Kagari in work/blender/wayside.py).
+export function makeBeacon(kit) {
+  const g = new THREE.Group(), Y = 1.12; kit.join([['WS_Kagari', new THREE.Matrix4()]], 'kagari', g, true);      // Y: the basket's floor
   const flames = makeFlames(0.95, 1.55, 6); flames.position.y = Y + 0.16; g.add(flames);
   const ember = glow(1.5, '#ff6a20', 0.7); ember.position.y = Y + 0.3; g.add(ember);
   const halo = glow(26, '#ff9a48', 0.55); halo.position.y = Y + 0.8; g.add(halo);
-  fuse(g, (o) => o === flames || o === ember || o === halo);      // forty hoops and stones, drawn as three things
   Object.assign(g.userData, { flames, ember, halo, y: Y }); return g;
 }
 

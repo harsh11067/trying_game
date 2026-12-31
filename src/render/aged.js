@@ -13,12 +13,12 @@ import { trackU } from './ground.js';
 const SCAN = {
   brick: { m: 1.5, mean: [0.2535, 0.1614, 0.1025] }, rust: { m: 2.0, mean: [0.1057, 0.0739, 0.0567], paint: 0.13 }, plate: { m: 2.0, mean: [0.0879, 0.0655, 0.0475] }, flags: { m: 1.8, mean: [0.1281, 0.0883, 0.0613] },
   wood: { m: 0.55, mean: [0.086, 0.0287, 0.0076] }, timber: { m: 0.5, mean: [0.1274, 0.1072, 0.084] }, lime: { m: 1.0, mean: [0.1757, 0.1652, 0.0745], grey: 0.78 }, stone: { m: 1.9, mean: [0.1884, 0.1754, 0.1511], grey: 0.2 },
-  slates: { m: 3.0, mean: [0.2344, 0.2006, 0.155] }, paintwood: { m: 0.762, mean: [0.0756, 0.0598, 0.0437], paint: 0.037 },
+  slates: { m: 3.0, mean: [0.2344, 0.2006, 0.155] }, paintwood: { m: 0.762, mean: [0.0756, 0.0598, 0.0437], paint: 0.037 }, thatch: { m: 2.5, mean: [0.0987, 0.0882, 0.0752], grey: 0.35 },
 };
 // name → t the scan, c the colour (else the model's own), s metres a tile (else its real size), k how strongly the photograph shows,
 // n its relief, r [least, most] roughness, flake 0..1 how much of the paint has gone, box: laid on by the wall's direction, not the model's own mapping
 export const LOOKS = {
-  Brick: { t: 'brick', c: '#86573f', k: 1, n: 1.15, r: [0.72, 1] }, BrickDark: { t: 'brick', c: '#4d3a32', k: 1, n: 1.1, r: [0.6, 1] },
+  Brick: { t: 'brick', c: '#7d5a49', k: 1, n: 1.15, r: [0.72, 1] }, BrickDark: { t: 'brick', c: '#4d3a32', k: 1, n: 1.1, r: [0.6, 1] },
   Stone: { t: 'stone', c: '#8b857a', k: 1, n: 0.9, r: [0.75, 1], box: 1 }, Stone2: { t: 'stone', c: '#77716a', k: 1, n: 0.9, r: [0.75, 1], box: 1 },
   Granite: { t: 'lime', c: '#928e86', k: 0.75, n: 1.3, r: [0.7, 0.98], s: 1.7, box: 1 }, GraniteDark: { t: 'lime', c: '#6d6a65', k: 0.75, n: 1.3, r: [0.7, 0.98], s: 1.7, box: 1 },
   Concrete1: { t: 'flags', c: '#6f665b', k: 1, n: 0.9, r: [0.55, 0.95], box: 1 }, Concrete2: { t: 'flags', c: '#6f665b', k: 1, n: 0.9, r: [0.55, 0.95], box: 1 },

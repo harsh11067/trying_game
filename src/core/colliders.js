@@ -3,10 +3,10 @@
 const TOPS = {
   bale: [1.16, 'flat'], table: [0.78, 'flat'], stool: [0.46, 'flat'], bucket: [0.36, null], campfire: [0.4, null], logbench: [0.48, 'flat'],
   cart: [0.95, 'flat'], woodpile: [1.0, 'flat'], coal: [0.7, 'dome'], barrel: [0.95, 'flat'], cairn: [1.1, null], marker: [1.0, null], fence: [1.08, null],
-  sack: [0.85, 'dome'], boat: [0, 'flat'], bench: [0, 'flat'], drywall: [0, 'flat'], terrace: [0, 'flat'], crates: [0, 'flat'], crate: [0.6, 'flat'], log: [0, 'flat'], plinth: [0, 'flat'], stump: [0, 'flat'], rock: [0, 'dome'],
+  canes: [0, 'flat'], shafts: [0, 'flat'], sack: [0.85, 'dome'], boat: [0, 'flat'], bench: [0, 'flat'], drywall: [0, 'flat'], terrace: [0, 'flat'], crates: [0, 'flat'], crate: [0.6, 'flat'], log: [0, 'flat'], plinth: [0, 'flat'], stump: [0, 'flat'], rock: [0, 'dome'],
 };
 // round walls and big trunks the camera must not look through from the inside
-const OPAQUE = new Set(['cabin', 'barn', 'wall', 'trunk', 'chimney', 'store', 'khata', 'tower', 'stack', 'cedar', 'bale']);
+const OPAQUE = new Set(['cabin', 'barnwall', 'wall', 'trunk', 'chimney', 'store', 'khata', 'tower', 'stack', 'cedar', 'rick']);
 // Tiny spatial hash of circle/box colliders + raised walkable surfaces (stairs, decks, dock), and two kinds for round
 // buildings: a ring (a round wall, kept out of from inside and from outside, with doorways through it) and a sector
 // (a wedge of an annulus to keep out of: the void beside a spiral stair, the low space under it).

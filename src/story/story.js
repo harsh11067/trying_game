@@ -6,6 +6,7 @@ import { Cinema } from './cinema.js';
 import { opening, lastPage } from './films.js';
 import { makeLantern, makeBeacon, makeCups, makeBlanket, glow } from './props.js';
 import { placeWood } from '../world/woodpile.js';
+import { at, wayside } from '../world/craft.js';
 import { damp } from '../core/noise.js';
 
 const V = THREE.Vector3, UP = new V(0, 1, 0);
@@ -22,20 +23,16 @@ export class Story {
     this.heldAt = new V(); this.held = null; this.swing = new V(); this.swingV = new V(); this.lastHand = new V(); this.reachW = 0; this.crackle = 0;
     this.lanterns = { broken: makeLantern({ broken: true }), mended: makeLantern() }; for (const l of Object.values(this.lanterns)) { l.visible = false; this.group.add(l); }
     // a cedar post with an iron hook beside the beacon: where a traveller's lantern can wait
-    const wood = new THREE.MeshStandardMaterial({ color: '#7a5c44', roughness: 0.92, map: new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/khata/beam.webp', (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.4, 1.6); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; }) });
-    const px = this.beaconAt.x + 1.35, pz = this.beaconAt.z + 0.35, py = app.terrain.height(px, pz), post = new THREE.Mesh(new THREE.BoxGeometry(0.085, 1.95, 0.085, 1, 8, 1), wood); post.position.set(px, py + 0.9, pz); post.rotation.set(0.012, 0.5, -0.016); post.castShadow = post.receiveShadow = true;
-    const iron = new THREE.MeshStandardMaterial({ color: '#443a34', roughness: 0.7, metalness: 0.55 }), hook = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [0.12, 0.05, 0], [0.24, 0.035, 0], [0.28, -0.03, 0], [0.25, -0.06, 0], [0.225, -0.035, 0]].map((a) => new V(...a))), 30, 0.007, 6), iron); hook.position.set(px, py + 1.72, pz); hook.rotation.y = -0.6; hook.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.06, 4), wood); cap.rotation.y = 0.5 + Math.PI / 4; cap.position.set(px, py + 1.9, pz); this.group.add(post, hook, cap); app.colliders.addCircle(px, pz, 0.09, 'post');
-    const hk = new V(0.255, -0.056, 0).applyAxisAngle(UP, -0.6).add(hook.position); this.hook = hk; this.hungAt = hk.clone().add(new V(0, -0.27, 0)); this.hung = false;
+    const px = this.beaconAt.x + 1.35, pz = this.beaconAt.z + 0.35, py = app.terrain.height(px, pz); this.postAt = at(px, py, pz, -0.6); app.colliders.addCircle(px, pz, 0.09, 'post');
+    this.hook = new V(0.255, 1.664, 0).applyMatrix4(this.postAt); this.hungAt = this.hook.clone().add(new V(0, -0.27, 0)); this.hung = false;
     this.wispG = glow(3.4, '#ffbe78', 1.1); this.wispCore = glow(0.7, '#fff0d0', 1.8); this.wispG.visible = this.wispCore.visible = false; this.group.add(this.wispG, this.wispCore);
     this.lampGlow = glow(1.25, '#ffae62', 0.55); this.lampGlow.visible = false; this.group.add(this.lampGlow);
     this.cinema = app.cinema = new Cinema(app);
   }
 
   async load(loader) {
-    const a = this.app, get = (n) => loader.loadAsync(`${import.meta.env.BASE_URL}models/${n}.glb`).catch((e) => { console.warn(n, e); return null; }), [f, cask] = await Promise.all([get('firewood'), get('barrel')]); let wood = null; placeWood(a, f?.scene.clone(true), cask?.scene);
-    if (f) { wood = new THREE.Group(); const s = f.scene, b = new THREE.Box3().setFromObject(s), c = b.getCenter(new V()), d = b.getSize(new V()), k = 0.62 / Math.max(d.x, d.y, d.z); s.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } }); s.position.sub(c).multiplyScalar(1); const w = new THREE.Group(); w.add(s); w.scale.setScalar(k); wood.add(w); this.firewood = wood; }
-    const B = this.fireG = makeBeacon(wood); B.position.copy(this.beaconAt); this.group.add(B);
+    const a = this.app, { kit } = await wayside(loader); placeWood(a, kit); kit.join([['WS_Hook', this.postAt]], 'hook', this.group, true);
+    const B = this.fireG = makeBeacon(kit); B.position.copy(this.beaconAt); this.group.add(B);
     this.smoke = { pos: this.beaconAt.clone().add(new V(0, 2.5, 0)), smoking: false, dynamic: true, scale: 1.15 };
     // grandma's table and chair
     const K = a.khata; this.cups = makeCups(); this.blanket = makeBlanket(); this.cups.position.copy(K.toWorld(3.12, 0.965 + 0.05, 1.16)); this.cups.rotation.y = K.yaw ?? 0; this.group.add(this.cups, this.blanket); this.setBlanket();

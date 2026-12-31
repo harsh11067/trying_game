@@ -1,22 +1,16 @@
-// Split logs stacked under the eaves for the winter, and a few old casks (the user's packs: work/new_pack.mjs).
+// Split logs stacked for the winter between two stakes, under boards held down with stones, and a cedar cask or two for the rain
+// (WS_Stack and WS_Cask in work/blender/wayside.py).
 import * as THREE from 'three';
-const V = THREE.Vector3;
+import { at } from './craft.js';
 
-export function placeWood(app, firewood, barrel) {
-  const { scene, terrain: T, colliders: C } = app, group = app.woodpile = new THREE.Group(); scene.add(group); const put = (src, spots, tag) => {
-    src.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(src), c = box.getCenter(new V()), d = box.getSize(new V());
-    src.traverse((o) => { if (!o.isMesh) return; const im = new THREE.InstancedMesh(o.geometry, o.material, spots.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
-      spots.forEach((s, i) => { q.setFromEuler(e.set(s.tilt || 0, s.yaw || 0, 0)); m.compose(new V(s.x, s.y ?? T.height(s.x, s.z) - 0.03, s.z), q, new V(1, 1, 1).multiplyScalar(s.k)); m.multiply(new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z)).multiply(o.matrixWorld); im.setMatrixAt(i, m); });
-      im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); im.name = tag; group.add(im); });
-    return d;
-  };
-  if (firewood) {
-    const L = 27.6, piles = []; const pile = (x, z, yaw, len, rows, ox = 0) => { const k = len / L, y0 = Math.min(T.height(x, z), T.height(x + Math.sin(yaw) * len / 2, z + Math.cos(yaw) * len / 2), T.height(x - Math.sin(yaw) * len / 2, z - Math.cos(yaw) * len / 2)) - 0.05; for (let r = 0; r < rows; r++) piles.push({ x: x + ox * r, z, y: y0 + r * 8.1 * k * 0.93, yaw: yaw + (r % 2 ? Math.PI : 0) + (r ? 0.015 : 0), k }); const hx = 5.6 * k + 0.02, hz = len / 2; C.addBox(x, z, hx, hz, yaw, 'woodpile', -1e9, y0 + rows * 8.1 * k); };
-    pile(90.62, -217.75, 0.115, 2.3, 2); pile(159.98, -69.4, 0, 2.4, 2); pile(159.98, -66.6, 0, 2.4, 1);
-    put(firewood, piles, 'woodpile');
+// [x, z, turn]: by grandma's wall, and in the yard of the lantern works
+const STACKS = [[90.55, -217.75, 0.115], [159.98, -69.5, 0], [160.02, -66.55, 0]], CASKS = [[154.4, -58.98, 0.4, 1], [155.36, -58.9, 2.1, 0.94], [90.95, -215.75, 1.1, 0.92]];
+export function placeWood(app, kit) {
+  const { scene, terrain: T, colliders: C } = app, group = app.woodpile = new THREE.Group(), items = []; group.name = 'woodpiles'; scene.add(group);
+  for (const [x, z, yaw] of STACKS) {
+    const s = Math.sin(yaw), c = Math.cos(yaw), y = Math.min(T.height(x, z), T.height(x + s * 1.2, z + c * 1.2), T.height(x - s * 1.2, z - c * 1.2)) - 0.03;
+    items.push(['WS_Stack', at(x, y, z, yaw)]); C.addBox(x, z, 0.27, 1.32, yaw, 'woodpile', -1e9, y + 1.24);
   }
-  if (barrel) {
-    const spots = [{ x: 154.4, z: -58.98, yaw: 0.4, k: 1 }, { x: 155.36, z: -58.9, yaw: 2.1, k: 0.94 }, { x: 90.95, z: -215.75, yaw: 1.1, k: 0.92 }]; put(barrel, spots, 'cask');
-    for (const s of spots) C.addCircle(s.x, s.z, 0.37 * s.k, 'cask', -1e9, T.height(s.x, s.z) + 0.9 * s.k);
-  }
+  for (const [x, z, yaw, k] of CASKS) { const y = T.height(x, z) - 0.02; items.push(['WS_Cask', at(x, y, z, yaw).scale(new THREE.Vector3(k, k, k))]); C.addCircle(x, z, 0.36 * k, 'cask', -1e9, y + 0.87 * k); }
+  kit.join(items, 'winterwood', group, true);
 }

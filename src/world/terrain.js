@@ -1,6 +1,6 @@
 import { trackU, GLSL_TRACKS, GLSL_SNOW, GLSL_SNOWLIGHT } from '../render/ground.js';
 import * as THREE from 'three';
-import { OLD_ROAD, ISLE, heightAt, lakeDist, forestDensity, PATH_SAMPLES, PLAY_CENTER, TREEHOUSE, CABINS, FACTORY, factoryYardDist, coastDist, cliffAt, bearingOf, MOUNT, LIGHTHOUSE, KHATA, khataBareDist, LAKE_TABLE, lighthouseBareDist, CEDAR_WOOD } from './layout.js';
+import { OLD_ROAD, ISLE, heightAt, lakeDist, forestDensity, PATH_SAMPLES, PLAY_CENTER, TREEHOUSE, CABINS, BARN, BARE, FACTORY, factoryYardDist, coastDist, cliffAt, bearingOf, MOUNT, LIGHTHOUSE, KHATA, khataBareDist, houseBareDist, LAKE_TABLE, lighthouseBareDist, CEDAR_WOOD } from './layout.js';
 import { noise2, GLSL_NOISE, clamp, smoothstep, fbm } from '../core/noise.js';
 import { layerUniforms, GLSL_LAYERS } from './layers.js';
 import { GROUND_AVG, LITTER_AVG, MOSS_AVG } from './grassatlas.js';
@@ -72,12 +72,20 @@ function bakeGroundMap() {
       if (d < pathD[idx]) pathD[idx] = d;
     }
   }
+  for (const c of [...CABINS, BARN]) {
+    const R = 12, k0 = Math.floor((c.x - R - MAP_ORIGIN.x) / cell), j0 = Math.floor((c.z - R - MAP_ORIGIN.z) / cell), n = Math.ceil(2 * R / cell);
+    for (let j = j0; j <= j0 + n; j++) for (let k = k0; k <= k0 + n; k++) { const d = houseBareDist(MAP_ORIGIN.x + (k + 0.5) * cell, MAP_ORIGIN.z + (j + 0.5) * cell), idx = j * N + k; if (d < pathD[idx]) pathD[idx] = d; }
+  }
   {
     const R = 7, k0 = Math.floor((LAKE_TABLE.x - R - MAP_ORIGIN.x) / cell), j0 = Math.floor((LAKE_TABLE.z - R - MAP_ORIGIN.z) / cell), n = Math.ceil(2 * (R + 2) / cell);
     for (let j = j0; j <= j0 + n; j++) for (let k = k0; k <= k0 + n; k++) {
       const x = MAP_ORIGIN.x + (k + 0.5) * cell - LAKE_TABLE.x, z = MAP_ORIGIN.z + (j + 0.5) * cell - LAKE_TABLE.z, idx = j * N + k;
       pathD[idx] = Math.min(pathD[idx], Math.max(0, Math.hypot(x, z) - 1.9 + 0.3 * Math.sin(3 * Math.atan2(z, x))), Math.max(0, Math.hypot(x - 4.2, z - 0.6) - 1.5));
     }
+  }
+  for (const [cx, cz, r] of BARE) {
+    const R = r + 3, k0 = Math.floor((cx - R - MAP_ORIGIN.x) / cell), j0 = Math.floor((cz - R - MAP_ORIGIN.z) / cell), n = Math.ceil(2 * R / cell);
+    for (let j = j0; j <= j0 + n; j++) for (let k = k0; k <= k0 + n; k++) { const x = MAP_ORIGIN.x + (k + 0.5) * cell, z = MAP_ORIGIN.z + (j + 0.5) * cell, idx = j * N + k; pathD[idx] = Math.min(pathD[idx], Math.max(0, Math.hypot(x - cx, z - cz) - r + 0.35 * noise2(x * 1.3, z * 1.3))); }
   }
   // forest density is smooth: work it out on every other texel and fill the rest in between (a quarter of the calls)
   const H = N / 2 + 1, fd = new Float32Array(H * H);
@@ -116,7 +124,7 @@ function bakeGroundMap() {
       // grass zone (blue): 0 grazed lawn · 0.5 meadow · 1 tall wild grass with seed plumes
       let pasture = 0;
       for (const [px, pz, pr] of PASTURES) pasture = Math.max(pasture, 1 - smoothstep(pr * 0.65, pr * 1.1, Math.hypot(x - px, z - pz)));
-      for (const c of CABINS) pasture = Math.max(pasture, 1 - smoothstep(9, 15, Math.hypot(x - c.x, z - c.z)));
+      for (const c of [...CABINS, BARN]) pasture = Math.max(pasture, 1 - smoothstep(9, 15, Math.hypot(x - c.x, z - c.z)));
       pasture = Math.max(pasture, 1 - smoothstep(15, 22, Math.hypot(x - FACTORY.x, z - FACTORY.z)));
       pasture = Math.max(pasture, 1 - smoothstep(9, 12, Math.hypot(x - LIGHTHOUSE.x, z - LIGHTHOUSE.z)));
       pasture = Math.max(pasture, 1 - smoothstep(13, 20, Math.hypot(x - KHATA.x - 2, z - KHATA.z - 3)));

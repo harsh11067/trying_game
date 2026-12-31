@@ -1,7 +1,7 @@
 // Quick map of the valley (N or the Map button). The land is painted once, lazily, from the same
 // baked data the terrain uses (paths, forest, grass zones, shore, heights) plus the real tree
 // positions, like a hand-tinted survey sheet. Only the small marker layer redraws while it is open.
-import { WATER_LEVEL, TREEHOUSE, DOCK, CABINS, ORCHARD, BLOSSOM_TREES, BRANCH_TREE, PLAY_CENTER, FACTORY, HIKE, LIGHTHOUSE, KHATA, CEDAR_WOOD, COVE, ISLE, lighthouseYaw } from '../world/layout.js';
+import { WATER_LEVEL, TREEHOUSE, DOCK, CABINS, ORCHARD, BLOSSOM_TREES, BRANCH_TREE, PLAY_CENTER, FACTORY, HIKE, LIGHTHOUSE, KHATA, CEDAR_WOOD, COVE, ISLE, BARN, lighthouseYaw } from '../world/layout.js';
 import { MAP_SIZE, MAP_RES, MAP_ORIGIN } from '../world/terrain.js';
 
 // same pastures as terrain.js (kept in step by hand; that file doesn't export them)
@@ -14,7 +14,7 @@ const LANDMARKS = [
   { name: 'Treehouse', x: TREEHOUSE.x, z: TREEHOUSE.z, kind: 'treehouse' },
   { name: 'Dock', x: DOCK.x, z: DOCK.z - DOCK.len * 0.5, kind: 'dock' },
   { name: 'Mirror lake', x: 10, z: -168, kind: 'lake' },
-  { name: 'Old barn', x: -88, z: 36, kind: 'barn' },
+  { name: 'Cattle barn', x: BARN.x, z: BARN.z, kind: 'barn' },
   { name: 'Old tree', x: 112, z: 60, kind: 'oldtree' },
   { name: 'Old tree', x: -152, z: 0, kind: 'oldtree', id: 'oldtree-w' },
   { name: 'Ponderosa pines', x: 146, z: -99, kind: 'pines' },
@@ -29,7 +29,7 @@ const LANDMARKS = [
   { name: 'Grandma’s house', x: KHATA.x, z: KHATA.z, kind: 'khata' },
   { name: 'Old cedar wood', x: CEDAR_WOOD.x, z: CEDAR_WOOD.z, kind: 'cedars' },
   { name: 'South cove', x: COVE.x, z: COVE.z, kind: 'cove' },
-  ...CABINS.map((c, i) => ({ name: 'Hut', x: c.x, z: c.z, yaw: c.yaw, s: c.s, kind: 'hut', id: 'hut' + i })),
+  ...CABINS.map((c, i) => ({ name: c.kind === 'farm' ? 'Farmhouse' : 'Hut', x: c.x, z: c.z, yaw: c.yaw, s: c.s, kind: 'hut', id: 'hut' + i })),
 ];
 // where a walker heading for a place means to end up: its door, its steps, its bench
 const arrive = (app, l) => {
@@ -145,8 +145,8 @@ export function initMap(app) {
       ctx.beginPath(); ctx.moveTo(-w / 2 * s, 0); ctx.lineTo(w / 2 * s, 0); ctx.stroke();   // ridge line
       ctx.restore();
     };
-    for (const c of CABINS) house(c.x, c.z, c.yaw, 6.5 * c.s, 5 * c.s, '#a8664a');
-    house(-88, 36, 1.25, 18.8, 15.8, '#8b6a55');
+    for (const c of CABINS) house(c.x, c.z, c.yaw, (c.kind === 'farm' ? 7.7 : 5.9) * c.s, (c.kind === 'farm' ? 5.7 : 4.9) * c.s, c.kind === 'farm' ? '#a08a5e' : '#7d7468');
+    house(BARN.x, BARN.z, BARN.yaw, 11.1, 7.1, '#a08a5e');
     house(FACTORY.x, FACTORY.z, 0, 18.7, 12.7, '#9a4f3c');                    // the lantern works (brick)
     house(KHATA.x, KHATA.z, KHATA.yaw, 14.4, 8.8, '#c2a05a');                 // grandma's house (thatch) and its tower
     dot(KHATA.x - 3.7, KHATA.z + 10.4, 2.9 * s, 'rgba(150, 150, 146, 1)', 'rgba(70, 70, 70, 0.8)');
@@ -196,7 +196,7 @@ export function initMap(app) {
     label('Mirror Lake', 10, -170, { size: 22, italic: true, dy: 0, color: '#23485a' });
     label('Treehouse', TREEHOUSE.x, TREEHOUSE.z, { dy: -16 });
     label('Dock', DOCK.x + 10, DOCK.z - 12, { size: 13, dy: 0 });
-    label('Old barn', -88, 36, { dy: -16 });
+    label('Barn', BARN.x, BARN.z, { dy: -13 });
     label('Old tree', 112, 60, { size: 13 });
     label('Old tree', -152, 0, { size: 13 });
     label('Ponderosa pines', 146, -99, { size: 13, dy: -18 });

@@ -2,14 +2,15 @@
 // trail leaves the lane, its back to the ponderosa stand and its door to the lane. Paper lanterns are made here, by steam:
 // the machines (src/world/millworks.js) all hang on one engine and run all day; the lever beside it stops them. The building,
 // boiler, racks, office and pipes were modelled in Unreal (work/unreal/factory.py) with their occlusion baked there
-// (public/textures/ao/SM_YF_*), and are aged in src/render/aged.js. The yard and workshop clutter (woodpile, handcart, fire
-// buckets, bamboo, coal, rain tub, lantern-maker's benches) is from Blender (props_factory.glb).
+// (public/textures/ao/SM_YF_*), and are aged in src/render/aged.js. The lantern-makers' benches (props_factory.glb)
+// and the things in the yard (wayside.glb) are from Blender.
 import * as THREE from 'three';
 import { FACTORY } from './layout.js';
 import { damp, clamp } from '../core/noise.js';
 import { MillWorks, ENGINE_RATE } from './millworks.js';
 import { Kit, lathe, putPieces } from './life.js';
 import { age, LOOKS } from '../render/aged.js';
+import { at, wayside } from './craft.js';
 
 const HX = 9, HZ = 6, WT = 0.35;                         // inside half sizes and wall thickness (m)
 const DOOR = { x0: -4.6, x1: -1.4, h: 3.6 };
@@ -17,13 +18,10 @@ const LAMPS = [[-6, -3.9], [-3.6, 0.9], [-6.4, 4.7], [0, -3.9], [0.35, 0.75], [0
 const GONE = /^YF_(Engine|Flywheel|Shaft|Hangers|Press|GearA|GearB|Cutter|Conveyor|Lamps)$/;      // the first machines, before the mill was rebuilt
 const INTERIOR = /^YF_(Floor|Boiler|Racks|Office|Hand[HM]|Pipes|Stock)$/;
 const AO_PIECES = ['Floor', 'Walls', 'Roof', 'Boiler', 'Racks', 'Office', 'Stock', 'Pipes', 'Doors', 'Chimney', 'Entrance'];
-// Blender props: [node, local x, local z, yaw, on the hall floor (else on the ground outside)]
-const PROPS = [
-  ['woodpile', 2.6, -7.05, 0, false], ['coal', -4.4, -7.7, 0.4, false],
-  ['buckets', -5.8, 6.72, 0, false], ['tub', -0.5, 7.0, 0.6, false], ['handcart', 3.4, 9.8, 0.55, false],
-  ['bamboo_rack', 9.78, 3.1, Math.PI / 2, false],
-  ['lantern_bench', 1.4, -1.25, 0, true], ['lantern_bench', 3.4, -1.25, 0, true], ['stool', 1.4, -0.58, 0.3, true], ['stool', 3.4, -0.58, -0.2, true],
-];
+// the lantern-makers' benches and stools on the hall floor: [node, local x, local z, yaw]
+const PROPS = [['lantern_bench', 1.4, -1.25, 0], ['lantern_bench', 3.4, -1.25, 0], ['stool', 1.4, -0.58, 0.3], ['stool', 3.4, -0.58, -0.2]];
+// the yard (work/blender/wayside.py): coal by the boiler's wall, bamboo drying in the east sun, a tub of rain with its fire pails either side of the steps, the day's paper just come
+const YARD = [['WY_Coal', -4.4, -6.54, Math.PI], ['WY_Canes', 9.52, 3.95, Math.PI / 2], ['WY_Rain', -5.95, 7.04, 0.1], ['WY_Rain', -0.05, 7.04, 2.9], ['WY_Cart', 3.5, 9.7, 3.55]];
 
 export class Factory {
   constructor(scene, terrain, colliders) {
@@ -215,21 +213,27 @@ export class Factory {
     if (props) {
       const src = {};
       props.scene.traverse((o) => { if (o.parent === props.scene) src[o.name] = o; o.castShadow = o.isMesh; o.receiveShadow = o.isMesh; });
-      for (const [name, lx, lz, yaw, inside] of PROPS) {
-        const s = src[name]; if (!s) continue;
-        const o = s.clone();
-        const y = inside ? 0 : this.terrain.height(FACTORY.x + lx, FACTORY.z + lz) - this.floorY - 0.02;
-        o.position.set(lx, y, lz); o.rotation.set(0, yaw, 0);
-        this.root.add(o);
-        if (inside) this.interiorNodes.push(o);
-        else if (name === 'handcart') this.colliders.addBox(FACTORY.x + lx, FACTORY.z + lz, 1.3, 0.62, yaw, 'cart');
-        else if (name === 'woodpile') this.colliders.addBox(FACTORY.x + lx, FACTORY.z + lz, 1.35, 0.4, yaw, 'woodpile');
-        else this.colliders.addCircle(FACTORY.x + lx, FACTORY.z + lz, name === 'coal' ? 0.85 : 0.5, name);
+      for (const [name, lx, lz, yaw] of PROPS) {
+        const p = src[name]; if (!p) continue; const o = new THREE.Group(); o.name = name; o.add(p.clone());      // (the packed node carries its own offset: it is set down whole)
+        o.position.set(lx, 0, lz); o.rotation.y = yaw; this.root.add(o); this.interiorNodes.push(o);
       }
     }
+    this.layYard((await wayside(loader)).kit);
     // the two lit chochin under the entrance canopy light the yard at night (shared lantern lights)
     this.yardLanterns = [this.toWorld(-5.05, 7.59, 3.5), this.toWorld(-0.95, 7.59, 3.5)];
     return g;
+  }
+
+  layYard(kit) {
+    const C = this.colliders, items = [];
+    for (const [name, lx, lz, yaw] of YARD) {
+      const y = this.terrain.height(FACTORY.x + lx, FACTORY.z + lz), c = Math.cos(yaw), s = Math.sin(yaw), on = (a, b) => [FACTORY.x + lx + a * c + b * s, FACTORY.z + lz - a * s + b * c]; items.push([name, at(lx, y - this.floorY - 0.01, lz, yaw)]);
+      if (name === 'WY_Coal') C.addBox(...on(0, 0.7), 1.0, 0.7, yaw, 'coal', y - 1, y + 0.62);
+      else if (name === 'WY_Canes') { C.addBox(...on(0, 1.19), 1.3, 0.28, yaw, 'canes', y - 1, y + 0.36); C.addBox(...on(0, 0.48), 1.2, 0.46, yaw, 'canes', y - 1, y + 2.3); }
+      else if (name === 'WY_Rain') C.addCircle(...on(0, 0), 0.43, 'raintub', y - 1, y + 1.4);
+      else { C.addBox(...on(-0.14, 0), 1.0, 0.6, yaw, 'cart', y - 1, y + 1.12); C.addBox(...on(1.3, 0), 0.44, 0.36, yaw, 'shafts', y - 1, y + 0.34); }
+    }
+    kit.join(items, 'yard', this.root, true);
   }
 
   // one floor of flagstones wall to wall (the first one was poured slabs with joints between), darkened where things stand on it
@@ -247,6 +251,13 @@ export class Factory {
   mend(pieces, works) {
     const v = new THREE.Vector3(); this.root.updateMatrixWorld(true); const inv = this.root.matrixWorld.clone().invert();
     for (const o of pieces.get('Pipes') || []) { if (o.material.userData.key !== 'Iron') continue; const g = o.geometry, P = g.attributes.position, ix = g.index.array, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), out = []; for (let i = 0; i < ix.length; i += 3) { let y = 0, z = 0; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, ix[i + k]).applyMatrix4(M); y += v.y / 3; z += v.z / 3; } if (!(y > 1.1 && y < 2.98 && z < -5.5)) out.push(ix[i], ix[i + 1], ix[i + 2]); } g.setIndex(out); }
+    // the foot of the brick wall stands behind the stone base and shows in its joints: there it is lime mortar, not red brick
+    for (const o of [...(pieces.get('Walls') || [])]) {
+      if (o.material.userData.key !== 'Brick') continue; const g = o.geometry, P = g.attributes.position, ix = g.index.array, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), wall = [], bed = [];
+      for (let i = 0; i < ix.length; i += 3) { let lo = 9, hi = -9, x = 0, z = 0; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, ix[i + k]).applyMatrix4(M); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); x += v.x / 3; z += v.z / 3; } (hi < 0.6 && (Math.abs(x) > 9.2 || Math.abs(z) > 6.2) ? bed : wall).push(ix[i], ix[i + 1], ix[i + 2]); }
+      if (!bed.length) continue; const b = g.clone(); b.setIndex(bed); g.setIndex(wall); const m = new THREE.MeshStandardMaterial({ color: '#6f6a60', roughness: 0.95 }); m.name = 'Mortar'; m.userData.key = 'Grout';
+      const q = new THREE.Mesh(b, m); q.name = 'YF_bed'; q.receiveShadow = true; q.position.copy(o.position); q.quaternion.copy(o.quaternion); q.scale.copy(o.scale); o.parent.add(q);
+    }
     const k = new Kit(); for (const x of [-3, 1]) k.rod('Copper', [x, 0, -5.6], [x, 3.1, -5.6], 0.036).put('Iron', lathe([[0.036, 0], [0.09, 0], [0.09, 0.02], [0.05, 0.03], [0.036, 0.05]], 20), x, 0, -5.6); k.bake(works, (key) => { const m = new THREE.MeshStandardMaterial(); m.name = 'drop-' + key; m.userData.key = key; return age(m, LOOKS[key], { local: true, ceil: 5.2 }); }, { name: 'YF_drop' });
     this.boardsAt = [[0.32, 0.17], [1.72, 0.15], [2.32, 0.19], [2.98, 0.16]];
   }

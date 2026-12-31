@@ -195,8 +195,14 @@ export class Activities {
       if (near(L.bell, 1.3, 1.2)) out.push({ text: 'Ring the fog bell', d: 0.15, go: () => { this.app.audio?.bellToll?.(); this.toast('The bell’s note rolls out over the water and comes back off the cliffs.', 3.5); } });
     }
     { const b = this.app.boats?.near(p); if (b && !player.air) out.push({ text: 'Take the boat out', d: 0.02, go: () => this.app.boats.board(b) }); }
+    // a farmhouse veranda, the plank under a hut's window, the bench where the tea is
+    for (const s of this.app.village.seats) if (near(s.approach, 1.0, 1)) {
+      const E = env, kaki = E.autumnW > 0.5, cold = E.snowCover > 0.3, eve = E.lampFactor > 0.3;
+      out.push({ text: s.tea ? 'Sit down to tea' : s.veranda !== undefined ? 'Sit on the veranda' : 'Rest on the bench', d: 0.12, go: () => this.sit({ ...s, from: s.approach, mode: 'sit', relax: false, label: s.tea ? 'tea on the bench outside' : s.veranda !== undefined ? 'on the edge of the veranda' : 'under the hut’s window',
+        toast: s.tea ? 'The pot is still warm. Two cups: whoever lives here was expecting somebody.' : s.veranda === undefined ? 'A plank on two rounds of log, worn to the shape of whoever sits here every evening.' : cold ? 'White radishes hang drying in the cold. Smoke creeps out through the thatch and lies along the snow.' : kaki ? 'Persimmons on their strings behind you, a little darker and sweeter every day.' : eve ? 'Lamplight through paper. Somebody is moving about inside, and a pot lid rattles.' : 'Old boards, silver and warm. The eaves keep the sun off and let the breeze through.' }) });
+    }
     const nt = this.app.nature?.spots.table;
-    if (nt && near(nt.approach, 1.1, 1.2)) out.push({ text: 'Sit at the lake table', d: 0.1, go: () => this.sit({ ...nt, from: nt.approach, mode: 'sit', relax: false, label: 'at the table by the lake', toast: 'Grey boards warm from the sun, the water a few steps off. Someone has rowed here for lunch before.' }) });
+    if (nt && near(nt.approach, 1.1, 1.2)) out.push({ text: 'Sit down to tea by the lake', d: 0.1, go: () => this.sit({ ...nt, from: nt.approach, mode: 'sit', relax: false, label: 'tea by the lake', toast: this.app.env.snowCover > 0.3 ? 'Steam from the spout, snow on the paper overhead. Someone still sets this out every morning.' : 'Red felt, tea still warm, the light coming down through oiled paper. Someone sets this out every morning and never says who.' }) });
     // grandma's house on the north shore
     const kh = this.app.khata, K = kh?.model ? kh.spots : null;
     if (K) {
@@ -212,6 +218,10 @@ export class Activities {
     const cb = this.app.shore?.spots?.boat;
     if (cb && near(cb.approach, 1.4, 1.5)) out.push({ text: 'Sit on the boat', d: 0.1, go: () => this.sit({ ...cb, mode: 'sit', relax: true, label: 'watching the sea',
       toast: 'The swell comes in long and slow, folds over, and runs hissing up the sand. Gulls hang on the wind above the point.' }) });
+    // the cattle barn: straw to sleep in, for whoever is caught out by the rain or the dark
+    const bn = this.app.barn; if (bn && near(bn.bed.bedSide, 1.15, 1)) out.push({ text: env.hour > 19.5 || env.hour < 5 ? 'Sleep in the straw' : 'Nap in the straw until morning', d: 0.1, go: () => this.sleep(bn.bed) });
+    // the Jizo at the foot of the ridge: a guest of the road, like everyone on it
+    const jz = this.app.trail?.spots.jizo; if (jz && near(jz.stand, 0.95, 1.2)) out.push({ text: 'Kneel before the Jizō', d: 0.15, go: () => { this.app.player.yaw = jz.facing; if (this.app.moves?.perform('kneel')) this.toast(env.snowCover > 0.3 ? 'Snow on his roof, none on him. Somebody has been here this morning.' : 'He looks after travellers, and children. Somebody sewed him a new bib in spring, and left him tea.', 6); } });
     // the great cedar in the old wood
     const cw = this.app.cedar?.spots;
     if (cw) {
@@ -752,7 +762,7 @@ export class Activities {
     cam.setShot(S.bedShot);
     const getUp = () => { phase = 'up'; t = 0; w.setMode('idle'); rig?.stop(0.8); };
     this.active = {
-      kind: 'bed', resting: true, relax: true, label: 'tucked in under the quilt', exitText: 'Get up',
+      kind: 'bed', resting: true, relax: true, label: S.straw ? 'asleep in the straw' : 'tucked in under the quilt', exitText: 'Get up',
       update: (dt, input) => {
         t += dt;
         if (phase === 'in') {
@@ -760,7 +770,7 @@ export class Activities {
           player.pos.lerpVectors(start, bed, e);
           player.pos.y += Math.sin(e * Math.PI) * 0.3;
           player.yaw = dampAngle(player.yaw, S.bedYaw, 7, dt);
-          if (k >= 1) { phase = 'lie'; t = 0; player.yaw = S.bedYaw; w.setMode('lie'); if (rig) rig.surfaceY = bed.y; this.toast(night ? 'You climb under the patchwork quilt.' : 'A nap sounds just right.', 3); }
+          if (k >= 1) { phase = 'lie'; t = 0; player.yaw = S.bedYaw; w.setMode('lie'); if (rig) rig.surfaceY = bed.y; this.toast(S.straw ? 'You sink into the straw. It smells of last summer.' : night ? 'You climb under the patchwork quilt.' : 'A nap sounds just right.', 3); }
         } else if (phase === 'lie') {
           player.pos.copy(bed); player.yaw = S.bedYaw;
           if (rig && !clip && t > 0.8) { rig.play('lieIdle', { fade: 1.0 }); clip = 'lieIdle'; }
@@ -779,7 +789,7 @@ export class Activities {
           }
           if (t > 3.6) {
             phase = 'wake'; t = 0; this.ui.fade.classList.remove('on');
-            const lines = [at ? 'Morning light comes in over the embroidered cloths.' : 'Morning light spills through the round window.', 'You wake to birdsong.', 'A new day in the valley.'];
+            const lines = [S.straw ? 'Morning comes in under the thatch. There is straw in your hair.' : at ? 'Morning light comes in over the embroidered cloths.' : 'Morning light spills through the round window.', 'You wake to birdsong.', 'A new day in the valley.'];
             this.toast(`${env.seasonName}, day ${env.day + 1}. ${lines[env.day % lines.length]}`, 5);
           }
         } else if (phase === 'wake') {

@@ -67,7 +67,7 @@ const r = await page.evaluate(async ({ LIMIT, SCALE, MAPS }) => {
   const add = (name, at, r, starts, ms) => at && sites.push({ name, x: at.x, z: at.z, r, starts: starts?.length ? starts : null, ms: ms * SCALE * 0.6 });
   add('treehouse', a.treehouse?.spots?.home, 9, flat(a.treehouse?.spots), 5000); add('factory', mid('boiler'), 14, flat(a.factory?.spots), 5000);
   add('lighthouse', { x: -291, z: 245 }, 11, flat(a.lighthouse?.spots), 7000); add('khata', a.khata?.at, 13, flat(a.khata?.spots), 7000);
-  add('ridge', mid('terrace'), 7, flat(a.trail?.spots), 2500); add('barn', mid('barn'), 11, null, 2000); add('boat', mid('boat'), 6, null, 1500);
+  add('ridge', mid('terrace'), 7, flat(a.trail?.spots), 2500); add('barn', mid('barnwall'), 11, null, 2000); add('boat', mid('boat'), 6, null, 1500);
   (byTag.cabin || []).forEach((c, i) => add('cabin' + i, c, 5, null, 700));
   for (const S of sites) {
     const near = solid.filter((o) => { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const c = g.boundingSphere.center.clone().applyMatrix4(o.matrixWorld), k = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(); return Math.hypot(c.x - S.x, c.z - S.z) < k + S.r + 3; });

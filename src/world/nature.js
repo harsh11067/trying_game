@@ -1,8 +1,9 @@
-// Scanned nature (Poly Haven, CC0): moss-grown rocks, stumps, fallen trunks, wild flowers and nettles, a table and a fire ring
-// by the lake. Thousands stand on the island; only those near the camera are drawn, from pools that are refilled as it moves.
+// Scanned nature (Poly Haven, CC0): moss-grown rocks, stumps, fallen trunks, wild flowers and nettles, a ring of stones for a fire
+// by the lake (and beside it, from work/blender/wayside.py, a bench under a paper umbrella). Thousands stand on the island; only those near the camera are drawn, from pools that are refilled as it moves.
 import * as THREE from 'three';
 import { mulberry32, clamp } from '../core/noise.js';
-import { PLAY_CENTER, KHATA, LAKE_TABLE, forestDensity, lakeDist, coastDist, PATH_SAMPLES } from './layout.js';
+import { at as put3, wayside } from './craft.js';
+import { PLAY_CENTER, KHATA, LAKE, LAKE_TABLE, forestDensity, lakeDist, coastDist, PATH_SAMPLES } from './layout.js';
 
 const seasonU = { uSnowN: { value: 0 }, uWetN: { value: 0 } };
 function snowy(m, k = 1, rock = false) {
@@ -98,12 +99,19 @@ export class Nature {
     const byPath = (a, b) => () => { const p = ps[Math.floor(rnd() * ps.length)], t = rnd() * 6.28, r = a + rnd() * 2.6, cx = p[0], cz = p[1], x = cx + Math.sin(t) * r, z = cz + Math.cos(t) * r, d = terrain.pathDistAt(x, z); return d > a && d < b ? [x, z] : null; };
     flowers('dandelion_01', 1500, 1.7, byPath(1.3, 3.4)); flowers('celandine_01', 1500, 1.6, () => { const w = byPath(1.4, 3.6)(); return w && forestDensity(...w) > 0.12 ? w : null; });
     flowers('nettle_plant', 1000, 4.2, () => { const L = rnd() < 0.5 ? stumps : trunks, o = L[Math.floor(rnd() * L.length)]; if (!o) return null; const t = rnd() * 6.28, r = 0.8 + rnd() * 1.6; return [o.x + Math.sin(t) * r, o.z + Math.cos(t) * r]; });
-    // ---- a table by the water, a ring of stones for a fire
-    const put = (id, x, z, yaw, h) => { if (!by[id]?.length) return null; const g = new THREE.Group(); g.name = id; for (const s of shapes(id)) { const m = new THREE.Mesh(s.g, s.m); m.castShadow = m.receiveShadow = true; g.add(m); } const y = terrain.height(x, z); g.position.set(x, y, z); g.quaternion.setFromUnitVectors(up, slope(x, z)).multiply(q.setFromAxisAngle(up, yaw)); scene.add(g); colliders.addBox(x, z, id === 'stone_fire_pit' ? 0.7 : 1.05, id === 'stone_fire_pit' ? 0.7 : 1.45, yaw, id === 'stone_fire_pit' ? 'campfire' : 'table', y - 0.4, y + h); return g; };
-    const tx = LAKE_TABLE.x, tz = LAKE_TABLE.z, ty = 0.35; this.table = put('wooden_picnic_table', tx, tz, ty, 0.72); this.ring = put('stone_fire_pit', tx + 4.2, tz + 0.6, 0.4, 0.2);
-    const at = (lx, lz, y) => { const c = Math.cos(ty), s = Math.sin(ty), x = tx + lx * c + lz * s, z = tz - lx * s + lz * c; return new THREE.Vector3(x, terrain.height(x, z) + y, z); };
-    this.spots = { table: { seat: at(0.86, 0.3, 0.44), facing: ty - Math.PI / 2, approach: at(1.55, 0.35, 0) } };
+    // ---- a ring of stones for a fire, and before it a bench with a red felt under a big paper umbrella: tea for whoever comes, facing the water
+    if (by.stone_fire_pit?.length) {
+      const g = this.ring = new THREE.Group(), x = LAKE_TABLE.x + 4.2, z = LAKE_TABLE.z + 0.6, y = terrain.height(x, z); g.name = 'stone_fire_pit'; for (const s of shapes('stone_fire_pit')) { const m = new THREE.Mesh(s.g, s.m); m.castShadow = m.receiveShadow = true; g.add(m); }
+      g.position.set(x, y, z); g.quaternion.setFromUnitVectors(up, slope(x, z)).multiply(q.setFromAxisAngle(up, 0.4)); scene.add(g); colliders.addBox(x, z, 0.7, 0.7, 0.4, 'campfire', y - 0.4, y + 0.2);
+    }
+    const tx = LAKE_TABLE.x, tz = LAKE_TABLE.z, yaw = Math.atan2(LAKE.x - tx, LAKE.z - tz), c = Math.cos(yaw), s = Math.sin(yaw), P = (a, b, h = 0) => { const x = tx + a * c + b * s, z = tz - a * s + b * c; return new THREE.Vector3(x, terrain.height(x, z) + h, z); };
+    const base = Math.min(...[-0.85, 0.85].flatMap((a) => [-0.4, 0.4].map((b) => P(a, b).y))) + 0.02, pole = P(0.42, -0.78), on = (a, b, h) => P(a, b).setY(base + h);
+    this.tea = { bench: put3(tx, base, tz, yaw), kasa: put3(pole.x, pole.y - 0.02, pole.z, yaw + 0.3) };
+    colliders.addBox(tx, tz, 0.95, 0.46, yaw, 'bench', base - 1, base + 0.42); colliders.addCircle(pole.x, pole.z, 0.2, 'kasa', pole.y - 1, pole.y + 0.26); colliders.addCircle(pole.x, pole.z, 0.05, 'post', pole.y - 1, pole.y + 2.5);
+    this.spots = { table: { seat: on(-0.6, 0.3, 0.44), facing: yaw, approach: P(-0.6, 0.95), shot: { pos: P(-2.5, -2.6, 1.55), look: on(0.5, 2.2, 0.95), fov: 48 } } };
   }
+  // the bench and its umbrella, once the wayside things have come
+  async lay(loader, scene) { const { kit } = await wayside(loader), g = this.lakeside = new THREE.Group(); g.name = 'lakeside'; scene.add(g); kit.join([['WL_Tea', this.tea.bench], ['WL_Kasa', this.tea.kasa]], 'laketea', g, true); }
   update(env, cam) {
     seasonU.uSnowN.value = env.snowCover; seasonU.uWetN.value = this.app.terrain.uniforms.uWet.value;
     if (this.rocks?.update(cam)) this.app.forest.hideRocks((r) => r.near, this.rocks.items);
