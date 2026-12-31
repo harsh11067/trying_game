@@ -66,7 +66,7 @@ export class Factory {
       })),
       door: W((DOOR.x0 + DOOR.x1) / 2, HZ + 1.2),
     };
-    this.lampSpots = LAMPS.map(([x, z]) => Object.assign(W(x, z, 3.15), { indoor: 2.4 }));
+    this.lampSpots = LAMPS.map(([x, z]) => Object.assign(W(x, z, 3.15), { indoor: 2.4, color: new THREE.Color('#ffc48c') }));
     // by day the light comes in at the windows, and off the pale floor
     this.daySpots = [[1.6, 5.2, 2.3], [-8.2, -0.4, 2.4], [5.4, 0.6, 4.3], [-3, 4.6, 2.2]].map(([x, z, y]) => Object.assign(W(x, z, y), { indoor: 3.2, day: true, color: new THREE.Color('#ffe2b8') }));
     this.fireSpot = Object.assign(W(-3.3, -2.5, 0.6), { indoor: 2.2, color: new THREE.Color('#ff7a2e'), fire: true });
@@ -77,7 +77,8 @@ export class Factory {
   }
 
   // the six real lights: the boiler's fire, then what stands nearest, windows by day and lamps by night
-  spotsFor(focus, n, lamp) { const near = (a) => a.slice().sort((p, q) => p.distanceToSquared(focus) - q.distanceToSquared(focus)), d = lamp < 0.4 ? 2 : 0; return [this.fireSpot, ...near(this.lampSpots).slice(0, n - 1 - d), ...near(this.daySpots).slice(0, d)]; }
+  spotsFor(focus, n, lamp) { for (const s of this.lampSpots) s.indoor = 2.4 + 5.2 * lamp;      // the wicks are turned up when the windows go dark
+    const near = (a) => a.slice().sort((p, q) => p.distanceToSquared(focus) - q.distanceToSquared(focus)), d = lamp < 0.4 ? 2 : 0; return [this.fireSpot, ...near(this.lampSpots).slice(0, n - 1 - d), ...near(this.daySpots).slice(0, d)]; }
   local(p) { return [p.x - FACTORY.x, p.z - FACTORY.z]; }
   isInside(p) {
     const [lx, lz] = this.local(p);
@@ -128,7 +129,7 @@ export class Factory {
         if (/^(Timber|DarkWood)$/.test(key) && grain) { m.map = grain; if (grainN) { m.normalMap = grainN; m.normalScale.set(0.4, 0.4); } }
         if (/^(Iron|Steel|SteelDark|Brass|Copper)$/.test(key)) { m.metalness = Math.min(m.metalness, 0.4); m.roughness = Math.max(0.42, m.roughness); if (key === 'Iron') m.color.set('#4a4440'); if (key === 'SteelDark') m.color.set('#4d5257'); if (grainN && /Iron|Steel/.test(key)) { m.normalMap = grainN; m.normalScale.set(0.22, 0.22); } }
         if (key === 'Kawara') { m.metalness = 0.15; m.roughness = 0.45; }
-        if (key === 'LanternLit') { m.emissive = new THREE.Color('#ff7a3a'); m.emissiveIntensity = 0; this.litMat = m; }
+        if (key === 'LanternLit') { m.emissive = new THREE.Color('#ff5a26'); m.emissiveIntensity = 0; this.litMat = m; }
         if (key === 'Noren' || key === 'NorenCrest') m.side = THREE.DoubleSide;
       }
       m.userData.key = key;
@@ -144,6 +145,18 @@ export class Factory {
           #endif`);
       };
       m.customProgramCacheKey = () => 'ao-direct';
+    };
+    // a flame behind red paper: bright where you look straight through to it, deep red round the edge
+    const paperGlow = (m) => {
+      const was = m.onBeforeCompile;
+      m.onBeforeCompile = (sh, r) => { was.call(m, sh, r);
+        sh.vertexShader = 'varying float vRibY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRibY = (modelMatrix * vec4(position, 1.0)).y;');
+        // paper pasted over split-bamboo hoops 4 cm apart: it dips between them, and the hoop itself shows as a darker line
+        sh.fragmentShader = 'varying float vRibY;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        float ribP = vRibY / 0.042, ribW = 1.0 - smoothstep(0.25, 0.7, fwidth(ribP)), ribT = fract(ribP) - 0.5, ribL = smoothstep(0.36, 0.48, abs(ribT)) * ribW;
+        normal = normalize(normal + (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz * ribT * -0.9 * ribW); diffuseColor.rgb *= 1.0 - 0.35 * ribL;`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { totalEmissiveRadiance *= 1.0 - 0.45 * ribL; float through = saturate(dot(normalize(vNormal), normalize(vViewPosition))); totalEmissiveRadiance *= mix(vec3(0.5, 0.22, 0.16), vec3(1.5, 1.75, 1.7), pow(through, 2.4)); }`); };
+      m.customProgramCacheKey = () => 'ao-direct-paper';
     };
     const g = gltf.scene, pieces = new Map(), nodes = {};
     this.interiorNodes = [];
@@ -174,7 +187,7 @@ export class Factory {
         const b = o.material;
         if (b.isMeshBasicMaterial || b.transparent || !o.geometry.attributes.uv1) continue;
         let m = own.get(b);
-        if (!m) { m = b.clone(); m.aoMap = ao; m.aoMapIntensity = 1; aoDirect(m); own.set(b, m); }
+        if (!m) { m = b.clone(); m.aoMap = ao; m.aoMapIntensity = 1; aoDirect(m); if (b === this.litMat) paperGlow(m); own.set(b, m); }
         o.material = m;
       }
     });
@@ -289,7 +302,7 @@ export class Factory {
     this.insideW = damp(this.insideW, focus && this.isInside(focus) ? 1 : 0, 3, dt);
     const lamp = env.lampFactor;
     this.bulbMat.color.setRGB(1, 0.84, 0.6).multiplyScalar(0.3 + lamp * 1.1);
-    if (this.litMat) this.litMat.emissiveIntensity = lamp * 2.6;
+    if (this.litMat) { this.lit ||= (() => { const s = new Set([this.litMat]); this.root.traverse((o) => { if (o.material?.userData?.key === 'LanternLit') s.add(o.material); }); return s; })(); for (const m of this.lit) m.emissiveIntensity = lamp * 1.25; }      // the paper by the door is drawn with a copy that carries its baked shade
     this.glassMat.emissiveIntensity = lamp * 0.55;
     // the machines: they gather way slowly when the lever goes down, and run down slower still when it comes up
     this.spin = damp(this.spin, this.running ? 1 : 0, this.running ? 0.55 : 0.3, dt);
