@@ -325,7 +325,8 @@ export class Player {
     this.inWater = !this.surface && th < WATER_LEVEL - 0.05;
     // out of his depth: swim (with a little hysteresis so the shelf edge doesn't flicker)
     const depth = WATER_LEVEL - ground;
-    if (this.canSwim) this.swimming = this.swimming ? depth > 1.0 : deep;
+    // (and not while he is still above it: stepping off the jetty he falls, and goes in with a splash)
+    if (this.canSwim) this.swimming = this.swimming ? depth > 1.0 : deep && this.pos.y < WATER_LEVEL - 0.3;
     this.swimW = damp(this.swimW, this.swimming ? 1 : 0, 3, dt);
     if (this.swimming) {
       // ride the waves (the lake is flat)

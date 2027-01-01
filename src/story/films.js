@@ -73,7 +73,7 @@ export function opening(app) {
       dof: (u) => ({ focus: mix(1.9, 7.2, ss(u, 0.1, 0.34)), r: 6.5 }), lines: ['The evening wind moved through the grass.', 'For the first time in a long while, Ren had nowhere else to go.', { t: 'So he stayed.', hold: 3.2, gap: 0.8 }], tail: 0.8 },
     // dusk runs down to the stars
     { cut: 'black', env: { hour: 18.95, season: 0, cloud: 0.34, drift: 0.19 }, settle: 8, music: 'stay', cam: (u, t, C) => { const k = ss(u, 0, 1); C.pos.set(6 - k * 5, 15 + k * 5, 30 + k * 8); C.look.set(-8, 24 + k * 26, -300); C.fov = 50; },
-      lines: [{ t: 'And the valley, as it had always done, waited for the stars.', hold: 6 }, { t: 'Yūgure', html: '<span class="film-title">Yūgure</span><span class="film-sub">A light left burning</span>', voice: 'card', hold: 4.6 }], lead: 1.6, tail: 1.4 },
+      lines: [{ t: 'And the valley, as it had always done, waited for the stars.', hold: 6 }, { t: 'Yūgure', html: '<span class="film-title">Y<span class="mac">u</span>gure</span><span class="film-sub">A light left burning</span>', voice: 'card', hold: 4.6 }], lead: 1.6, tail: 1.4 },
   ] };
 }
 

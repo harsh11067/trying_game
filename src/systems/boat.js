@@ -197,7 +197,7 @@ export class Boats {
           player.pos.lerpVectors(start, out, e); player.pos.y += Math.sin(e * Math.PI) * 0.5;
           if (k > 0.25 && w.mode !== 'idle') w.setMode('idle');
           player.yaw = dampAngle(player.yaw, Math.atan2(out.x - start.x, out.z - start.z), 7, dt);
-          if (k >= 1) { player.locked = false; b.aboard = false; A.active = null; A.showPrompt(null); player.vy = 0; if (dive) player._splash?.(1.4); }
+          if (k >= 1) { player.locked = false; b.aboard = false; A.active = null; A.showPrompt(null); player.vy = 0; if (dive) player._splash?.(6); }
         }
       },
     };

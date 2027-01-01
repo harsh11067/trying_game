@@ -278,6 +278,9 @@ export class CharacterRig {
       if (this.meta.ground && this.terrain) { tilt = this._groundTilt(); this.clipHips.y += tilt.lift; }
       this.hips.position.lerp(this.clipHips, k);
       if (tilt) this.hips.quaternion.premultiply(this._tq.identity().slerp(tilt.q, k));
+      // in the water the legs hang lower than the chest, more so the slower he goes: no boot breaks the surface
+      const p = this.player, sw = p?.swimming && this.action?._auto ? 0.36 - 0.13 * Math.min(1, this.w.speed / 1.4) : 0; this.swimTilt = (this.swimTilt || 0) + (sw - (this.swimTilt || 0)) * Math.min(1, dt * 2.5);
+      if (this.swimTilt > 0.004) this.hips.quaternion.premultiply((this._sq ||= new Q()).setFromAxisAngle((this._sx ||= new V()).set(1, 0, 0), -this.swimTilt * k));
       this.model.updateMatrixWorld(true);
       // leaning on a back that stands straighter than the one the pose was made against: the trunk comes up to it from the waist
       if (this.upright && this.meta.anchor === true) { const sp = this._spine ||= this.hips.children.find((o) => o.isBone && /spine/i.test(o.name)); if (sp) { const q = this._uq ||= new Q(), pw = this._up ||= new Q(), bw = this._ub ||= new Q(); q.setFromAxisAngle((this._ux ||= new V()).set(1, 0, 0).applyQuaternion(this.model.quaternion), this.upright * k); this.rt._wq(sp.parent, pw); this.rt._wq(sp, bw); sp.quaternion.copy(pw.invert().multiply(q.multiply(bw))); sp.updateWorldMatrix(false, true); } }
@@ -364,7 +367,7 @@ export class CharacterRig {
   _auto(dt) {
     const w = this.w, p = this.player;
     if (this.action && !this.action._auto && this.target > 0) { this._onFoot = false; return; }
-    if (p?.swimming && this.clips.swim) {
+    if ((p?.swimming || p?.under) && this.clips.swim) {
       if (this.name !== 'swim' && this.name !== 'swim#2') this.play('swim', { auto: true, loop: true, fade: 0.6 });
       this.action.timeScale = 0.8 + Math.min(1, w.speed / 1.4) * 0.4; this.target = 1; this.rate = 1.6; this.runK = this.walkK = 0; this._onFoot = false; return;
     }

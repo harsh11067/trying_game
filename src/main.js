@@ -14,6 +14,7 @@ import { Props } from './world/props.js';
 import { Forest } from './world/forest.js';
 import { loadWoods } from './world/woods.js';
 import { Tracks, Kick, Banks, weather, weatherU, bakeCover } from './render/ground.js';
+import { Splash } from './systems/splash.js';
 import { makeBlossomTree, treeUniforms } from './world/trees.js';
 import { Colliders } from './core/colliders.js';
 import { Treehouse } from './world/treehouse.js';
@@ -333,7 +334,8 @@ async function build() {
     app.colliders.addCircle(108.5, -210.0, 0.5, 'trunk'); { const p = app.lighthouse.W(-3.43, 0, -3.59); app.colliders.addCircle(p.x, p.z, 0.2, 'bucket', p.y - 0.5, p.y + 1.4); }      // grandmother's willow; the keeper's scuttle
   }
   // prints, spray, snow banks, and snow and wet on whatever stands in the open
-  app.tracks = new Tracks(renderer, app.terrain); app.kick = new Kick(scene, app.terrain); app.banks = new Banks(scene, app.terrain); app.lake.hiddenDuringReflection.push(app.kick.mesh, app.banks.group);
+  app.tracks = new Tracks(renderer, app.terrain); app.kick = new Kick(scene, app.terrain); app.banks = new Banks(scene, app.terrain); app.splash = new Splash(scene, app.lake); app.player.onSplash = (p, v) => { const k = Math.min(1.4, v / 6.5); app.splash.at(p.x, app.lake.surfaceY(p.x, p.z), p.z, k); audio.splash(0.35 + 0.9 * Math.min(1, k)); };
+  app.lake.hiddenDuringReflection.push(app.kick.mesh, app.banks.group);
   const outdoors = [app.village.root, app.khata.root, app.factory.root, app.treehouse.root, app.lighthouse.root, app.props.group, app.barn.root, app.trail.group, app.shore.group, app.cedar.group, app.bridge, app.woodpile, app.nature?.lakeside, app.story.group, app.finds.group, app.loose.group].filter(Boolean); bakeCover(renderer, scene, outdoors); if (!params.has('noage')) ageBuildings(app);
   // the mill's walls and floors, and the khata's: one shadow each. What turns, swings or comes and goes keeps its own
   { const F = app.factory, P = F.parts || {}, K = app.khata; for (const [r, no] of [[F.root, [F.works?.root, F.leverArm, P.hh?.o, P.hm?.o]], [K.root, [K.wheel, K.sway, ...(K.doors || []).map((d) => d.piv)]]]) oneShadow(r, (o) => no.includes(o) || /lantern/i.test(o.name)); }
@@ -423,7 +425,7 @@ function updateLighting(dt = 0) {
   const indoors = Math.max(app.treehouse?.insideW || 0, 0.7 * (app.factory?.insideW || 0), 0.9 * (app.lighthouse?.insideW || 0), 0.85 * (app.khata?.insideW || 0), 0.6 * (app.barn?.insideW || 0));
   sun.intensity = Math.PI; if (moon) sun.color.copy(env.moonLight).multiplyScalar(THREE.MathUtils.smoothstep(-env.sunDir.y, 0.05, 0.16) * (1 - env.rain * 0.6)); else sun.color.copy(p.sun).multiplyScalar(THREE.MathUtils.smoothstep(env.sunDir.y, -0.045, 0.02) * (1 - env.rain * 0.75));
   // the shade is lit by the whole sky (the environment map the sky is painted into); a little of it by the ground around
-  scene.environmentIntensity = 1.15 * (1 - 0.72 * indoors);
+  scene.environmentIntensity = 1.15 * (1 - 0.72 * indoors); film.inside = Math.min(1, indoors * 1.15);
   hemi.color.copy(p.amb); hemi.groundColor.copy(env.seasonCols.ground).multiply(p.sun).multiplyScalar(0.5 * day).lerp(p.amb, 0.35);
   hemi.intensity = Math.PI * (0.16 + 0.3 * indoors);
   if (indoors > 0.01) { const l = p.amb.r * 0.3 + p.amb.g * 0.55 + p.amb.b * 0.15, k = 0.7 * indoors; hemi.color.lerp(tmpC.setRGB(l * 1.16, l * 0.98, l * 0.78), k); hemi.groundColor.lerp(tmpC.setRGB(l * 0.86, l * 0.62, l * 0.42), k); }      // under a roof the shade is what comes off brick, boards and lime
@@ -602,7 +604,7 @@ function frame(ts) {
   app.sky.update(env, camera, dt);
   app.terrain.update(env);
   app.mountains.update(env);
-  weatherU.uWxSnow.value = env.snowCover; weatherU.uWxWet.value = app.terrain.uniforms.uWet.value; app.tracks.update(dt, env, app.mode === 'play' && !app.debugCam ? player.pos : camera.position); app.banks.update(env, camera.position); app.kick.update(dt, env, renderer.domElement.height * 0.5 / Math.tan(camera.fov * Math.PI / 360));
+  weatherU.uWxSnow.value = env.snowCover; weatherU.uWxWet.value = app.terrain.uniforms.uWet.value; app.tracks.update(dt, env, app.mode === 'play' && !app.debugCam ? player.pos : camera.position); app.banks.update(env, camera.position); app.kick.update(dt, env, renderer.domElement.height * 0.5 / Math.tan(camera.fov * Math.PI / 360)); app.splash.update(dt, env, renderer.domElement.height * 0.5 / Math.tan(camera.fov * Math.PI / 360));
   if ((breathT -= dt) < 0 && app.mode === 'play') { const run = player.w.speed > 2.5; breathT = run ? 1.5 : 3.4; const cold = env.snowCover > 0.5 || (env.nightFactor > 0.6 && env.summerW < 0.5); if (cold && !player.swimming && Math.max(app.treehouse.insideW, app.factory?.insideW ?? 0, app.lighthouse?.insideW ?? 0, app.khata?.insideW ?? 0) < 0.3) { const sx = Math.sin(player.yaw), sz = Math.cos(player.yaw); app.kick.breath(player.pos.x + sx * 0.2, player.pos.y + 1.58, player.pos.z + sz * 0.2, sx, sz); } }
   app.lake.update(env, dt, scene.fog, app.mode === 'play' && !app.debugCam ? player.pos : camera.position);
   const focus = app.focus;
@@ -617,7 +619,7 @@ function frame(ts) {
   app.cedar?.update(env, dt, camera.position);
   app.shore?.update(env, dt, camera.position);
   app.village.update(env, dt);
-  app.orchard.update(dt, env);
+  app.orchard.update(dt, env, camera.position);
   app.birds.update(dt, env, player.pos, player.w.speed, camera.position);
   app.hummers?.update(dt, env, player.pos, camera.position);
   app.heron?.update(dt, player.pos, player.w.speed, camera.position);

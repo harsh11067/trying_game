@@ -3,6 +3,7 @@
 // and in the south cove a rowing boat pulled up on the sand, a net drying on its rack, floats and a mooring post.
 // Gulls wheel over the headland and the cove and stand about on the rocks. All generated (seeded) here.
 import * as THREE from 'three';
+import { makeGull } from '../actors/gull.js';
 import { mulberry32, fbm, noise2 } from '../core/noise.js';
 import { layerUniforms, GLSL_LAYERS } from './layers.js';
 import { PLAY_CENTER, coastR, cliffAt, COVE, LIGHTHOUSE, WATER_LEVEL } from './layout.js';
@@ -29,25 +30,35 @@ function rockGeometry(seed, detail = 3) {
   return merged;
 }
 // a sea stack: a column of jointed rock, many-sided and uneven, a little narrower at the top, a broken crown
-function stackGeometry(seed) {
-  const r = mulberry32(seed), seg = 9, rings = 10, pos = [], idx = [];
-  const rad = Array.from({ length: seg }, () => 0.72 + r() * 0.45);
-  for (let j = 0; j <= rings; j++) {
-    const v = j / rings, y = -1 + 2 * v, taper = 1 - 0.22 * v - (j === rings ? 0.08 : 0);
-    for (let k = 0; k < seg; k++) {
-      const a = (k / seg) * TAU + (r() - 0.5) * 0.18, rr = rad[k] * taper * (0.88 + 0.24 * r());
-      pos.push(Math.cos(a) * rr, y + (j === rings ? (r() - 0.5) * 0.12 : 0), Math.sin(a) * rr);
-    }
+// Built at its real size (w across, h tall) so that beds and joints keep their true scale: level beds of harder and softer rock stand
+// out as ledges and hollows, a few clefts split it from top to foot, the sea has cut a waist at the tide line, the crown is broken off in steps
+export function stackGeometry(seed, w, h, deep) {
+  const r = mulberry32(seed), seg = 60, rings = Math.round((h + deep) / 0.24), top = 8, pos = [], idx = [], so = r() * 90;
+  const beds = []; for (let y = -deep, k = 0; y < h + 2; k++) { const t = 0.45 + r() * r() * 1.9; beds.push([y, y + t, ((r() < 0.5 ? 0.4 : -0.4) + (r() - 0.5) * 0.8) * 0.12 * w, (r() - 0.5) * 0.9]); y += t; }
+  const clefts = Array.from({ length: 4 }, () => [r() * TAU, 0.07 + 0.06 * r(), 0.16 + 0.16 * r(), (r() - 0.5) * 0.3, r()]), lean = [(r() - 0.5) * 0.16, (r() - 0.5) * 0.16], dip = [(r() - 0.5) * 0.18, (r() - 0.5) * 0.18];
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), shape = Array.from({ length: 3 }, (_, k) => [0.11 / (k * 0.6 + 1), r() * TAU]);
+  // the crown's height over a point of the plan: two or three steps where blocks have gone
+  const crown = (x, z) => h - 0.3 - 0.13 * h * sstep(-0.12, 0.12, x * lean[1] * 4 + z * lean[0] * 4 + 0.25 * noise2(x * 0.5 + so, z * 0.5)) - 0.09 * h * sstep(0.1, 0.25, noise2(x * 0.38 + so * 2, z * 0.38)) - 0.3 * fbm(x * 0.6 + so, z * 0.6, 3) - 0.16 * h * (Math.hypot(x, z) / (w * 0.72)) ** 4 + (x * dip[0] + z * dip[1]) * 0.8;
+  const radius = (a, y) => {
+    const ca = Math.cos(a), sa = Math.sin(a), v = Math.max(0, Math.min(1, y / h)); let R = w * (0.86 - 0.3 * v ** 1.3 + 0.12 * sstep(0.14, 0, v));
+    for (const [k, f] of shape.map((q, n) => [q, n + 2])) R *= 1 + k[0] * Math.cos(f * a + k[1]);
+    const yb = y + ca * w * dip[0] + sa * w * dip[1]; for (const b of beds) { const e = sstep(b[0], b[0] + 0.07, yb) * (1 - sstep(b[1] - 0.07, b[1], yb)); R += e * (b[2] + b[3] * 0.3 * noise2(ca * 2.2 + b[0], sa * 2.2 + so)); }
+    for (const c of clefts) { const d = wrap(a - c[0] - c[3] * v - 0.05 * noise2(y * 0.7, c[4] * 9)); R *= 1 - c[2] * Math.exp(-((d / c[1]) ** 2)) * (0.45 + 0.55 * v); }
+    R *= 1 - 0.13 * Math.exp(-(((y - 0.55) / 0.8) ** 2));
+    return R * (1 + 0.16 * fbm(ca * 1.3 + so, sa * 1.3 + y * 0.16, 2) + 0.03 * noise2(ca * 6 + y * 1.1 + so, sa * 6 - y * 0.9));
+  };
+  for (let j = 0; j <= rings; j++) for (let k = 0; k < seg; k++) {
+    const a = (k / seg) * TAU, t = j / rings, R1 = radius(a, h), rim = crown(Math.cos(a) * R1, Math.sin(a) * R1), y = -deep + (rim + deep) * t, R = radius(a, y) * (1 - sstep(0.86, 1, t)) + R1 * sstep(0.86, 1, t);
+    pos.push(Math.cos(a) * R + lean[0] * y, y, Math.sin(a) * R + lean[1] * y);
   }
-  for (let j = 0; j < rings; j++) for (let k = 0; k < seg; k++) {
-    const a = j * seg + k, b = j * seg + ((k + 1) % seg), c = a + seg, d = b + seg;
-    idx.push(a, c, b, b, c, d);
-  }
-  const top = pos.length / 3; pos.push((r() - 0.5) * 0.2, 1.1, (r() - 0.5) * 0.2);
-  for (let k = 0; k < seg; k++) idx.push(rings * seg + k, top, rings * seg + ((k + 1) % seg));
+  for (let j = 1; j <= top; j++) for (let k = 0; k < seg; k++) { const a = (k / seg) * TAU, R = radius(a, h) * (1 - j / (top + 0.0)), x = Math.cos(a) * R, z = Math.sin(a) * R, y = crown(x, z); pos.push(x + lean[0] * y, y, z + lean[1] * y); }
+  for (let j = 0; j < rings + top; j++) for (let k = 0; k < seg; k++) { const a = j * seg + k, b = j * seg + ((k + 1) % seg); idx.push(a, a + seg, b, b, a + seg, b + seg); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  return g;
+  // rock breaks along planes: each facet leans its normals toward its own face
+  const f = g.toNonIndexed(), P = f.attributes.position, N = f.attributes.normal, A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let i = 0; i < P.count; i += 3) { A.fromBufferAttribute(P, i); B.fromBufferAttribute(P, i + 1).sub(A); C.fromBufferAttribute(P, i + 2).sub(A); B.cross(C).normalize(); for (let k = 0; k < 3; k++) { q.fromBufferAttribute(N, i + k).addScaledVector(B, 1.1).normalize(); N.setXYZ(i + k, q.x, q.y, q.z); } }
+  return f;
 }
 function mergeVerts(g) {
   const p = g.attributes.position, map = new Map(), pos = [], idx = [];
@@ -141,13 +152,13 @@ export class Shore {
     const thL = Math.atan2(LIGHTHOUSE.x - PLAY_CENTER.x, -(LIGHTHOUSE.z - PLAY_CENTER.z));
     for (const [dth, dr, h, w] of [[-0.05, 26, 15, 4.2], [0.035, 38, 10, 3.2], [0.09, 22, 7, 2.6], [-0.11, 34, 5, 2.2]]) {
       const th = thL + dth, [x, z] = at(th, coastR(th) + dr), base = Math.min(H(x, z), -2);
-      const col = new THREE.Mesh(stackGeometry(31 + this.stacks.length * 17), rockMat);
-      col.position.set(x, (base + h) / 2, z); col.scale.set(w, (h - base) / 2, w * (0.8 + rnd() * 0.3)); col.rotation.y = rnd() * TAU;
+      const col = new THREE.Mesh(stackGeometry(31 + this.stacks.length * 17, w, h, -base), rockMat);
+      col.position.set(x, 0, z); col.scale.z = 0.8 + rnd() * 0.3; col.rotation.y = rnd() * TAU;
       col.castShadow = true; col.receiveShadow = true; group.add(col);
       // a skirt of fallen blocks round its foot
       for (let k = 0; k < 6; k++) { const a = rnd() * TAU, d = w * (1.1 + rnd() * 0.5); addRock(x + Math.cos(a) * d, z + Math.sin(a) * d, 0.8 + rnd() * 1.4, 0.8, rnd() * TAU, 0.5, false); }
       colliders.addCircle(x, z, w * 0.95, 'stack', base - 2, base + h + 4);
-      this.stacks.push({ x, z, top: h - 0.3, w });
+      this.stacks.push({ x, z, top: h - 0.3, w, mesh: col });
     }
     for (let k = 0; k < 4; k++) {
       if (!rocks[k].length) continue;
@@ -325,48 +336,24 @@ export class Shore {
 
   // gulls: a body, two jointed wings; most wheel on the wind over the headland and the cove, a few stand on rocks
   makeGulls(rnd) {
-    const white = new THREE.MeshStandardMaterial({ color: '#eceae4', roughness: 0.8, side: THREE.DoubleSide });
-    const grey = new THREE.MeshStandardMaterial({ color: '#9aa0a4', roughness: 0.8, side: THREE.DoubleSide });
-    const dark = new THREE.MeshStandardMaterial({ color: '#222426', roughness: 0.8, side: THREE.DoubleSide });
-    const beak = new THREE.MeshStandardMaterial({ color: '#e2b23a', roughness: 0.6 });
-    const bodyG = new THREE.SphereGeometry(0.12, 10, 8); bodyG.scale(1, 0.9, 2.6);
-    const headG = new THREE.SphereGeometry(0.075, 8, 6);
-    const beakG = new THREE.ConeGeometry(0.018, 0.08, 5); beakG.rotateX(Math.PI / 2);
-    const tailG = new THREE.PlaneGeometry(0.14, 0.14); tailG.rotateX(-Math.PI / 2);
-    const wingIn = new THREE.BufferGeometry(), wingOut = new THREE.BufferGeometry();
-    wingIn.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.1, 0.42, 0, -0.06, 0.42, 0, 0.12, 0, 0, 0.16], 3)); wingIn.setIndex([0, 1, 2, 0, 2, 3]); wingIn.computeVertexNormals();
-    wingOut.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.06, 0.5, 0, 0.02, 0.45, 0, 0.1, 0, 0, 0.12], 3)); wingOut.setIndex([0, 1, 2, 0, 2, 3]); wingOut.computeVertexNormals();
-    const make = () => {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(bodyG, white); g.add(body);
-      const head = new THREE.Mesh(headG, white); head.position.set(0, 0.07, 0.3); g.add(head);
-      const bk = new THREE.Mesh(beakG, beak); bk.position.set(0, 0.06, 0.4); g.add(bk);
-      const tail = new THREE.Mesh(tailG, white); tail.position.set(0, 0, -0.36); g.add(tail);
-      const wings = [];
-      for (const s of [-1, 1]) {
-        const root = new THREE.Group(); root.position.set(s * 0.08, 0.04, 0.02); root.scale.x = s;
-        const inner = new THREE.Mesh(wingIn, grey); root.add(inner);
-        const elbow = new THREE.Group(); elbow.position.x = 0.42; root.add(elbow);
-        const outer = new THREE.Mesh(wingOut, grey); elbow.add(outer);
-        const tip = new THREE.Mesh(wingOut, dark); tip.scale.set(0.35, 1, 0.9); tip.position.x = 0.33; elbow.add(tip);
-        g.add(root); wings.push({ root, elbow });
-      }
-      g.userData.wings = wings;
-      return g;
-    };
     this.gulls = [];
     const thL = Math.atan2(LIGHTHOUSE.x - PLAY_CENTER.x, -(LIGHTHOUSE.z - PLAY_CENTER.z)), thC = Math.atan2(COVE.x - PLAY_CENTER.x, -(COVE.z - PLAY_CENTER.z));
     const centres = [[...at(thL, coastR(thL) + 10), 34], [...at(thC, coastR(thC) + 25), 18], [...at(1.95, coastR(1.95) + 15), 14]];
     for (let k = 0; k < 11; k++) {
-      const g = make(), c = centres[k % 3];
+      const g = makeGull(), c = centres[k % 3];
       g.userData.fly = { cx: c[0], cz: c[1], r: 18 + rnd() * 30, h: c[2] + rnd() * 14, w: (0.12 + rnd() * 0.1) * (rnd() < 0.5 ? -1 : 1), a: rnd() * TAU, ph: rnd() * 10, bob: rnd() * TAU };
       this.group.add(g); this.gulls.push(g);
     }
     // standing on the stacks
+    const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
     for (const st of this.stacks.slice(0, 3)) for (let k = 0; k < 2; k++) {
-      const g = make(); const a = rnd() * TAU, d = rnd() * st.w * 0.4;
-      g.position.set(st.x + Math.cos(a) * d, st.top + 0.12, st.z + Math.sin(a) * d); g.rotation.y = rnd() * TAU;
-      for (const w of g.userData.wings) { w.root.rotation.z = -1.35; w.root.rotation.y = 0.25; w.elbow.rotation.z = 2.6; }
+      // it picks the highest level ledge it can find, a little way from the other one
+      const g = makeGull(true); let best = null; if (!k) st.taken = null; st.mesh.updateWorldMatrix(true, false);
+      for (let n = 0; n < 46; n++) {
+        const a = rnd() * TAU, d = Math.sqrt(rnd()) * st.w * 0.62; ray.set(g.position.set(st.x + Math.cos(a) * d, st.top + 8, st.z + Math.sin(a) * d), down); const q = ray.intersectObject(st.mesh, false)[0]; if (!q) continue;
+        const up = q.normal ? q.normal.y : 1, v = q.point.y - (up < 0.72 ? 4 * (0.72 - up) : 0) - (st.taken && st.taken.distanceTo(q.point) < 0.9 ? 3 : 0); if (!best || v > best.v) best = { v, p: q.point.clone() };
+      }
+      if (best) { st.taken = best.p; g.position.copy(best.p); g.position.y += 0.185; } g.rotation.y = rnd() * TAU;
       g.userData.stand = { ph: rnd() * 10, y0: g.rotation.y };
       this.group.add(g); this.gulls.push(g);
     }

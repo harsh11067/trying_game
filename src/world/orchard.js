@@ -2,9 +2,10 @@
 import * as THREE from 'three';
 import { ORCHARD } from './layout.js';
 import { makeBlossomTree } from './trees.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/noise.js';
 
-const FRUIT_R = 0.13;
+const FRUIT_R = 0.066;
 // fruit kinds: colour (the sunny side blushes deeper), shape, and a touch of tint for the crown
 export const FRUIT_KINDS = {
   peach: { name: 'peach', plural: 'peaches', col: '#ffc27a', s: [1, 1, 1], tint: [1, 1, 1] },
@@ -14,31 +15,42 @@ export const FRUIT_KINDS = {
   yuzu: { name: 'yuzu', plural: 'yuzu', col: '#f6cf3a', s: [0.86, 0.84, 0.86], tint: [0.93, 1.03, 0.93] },
 };
 
+// one fruit: a dimple where the stem goes in, a faint seam down one side, a blush where the sun gets at it, and a leaf.
+// The colours multiply each fruit's own, so stem and leaf carry w = 0 in `skin` and keep their own
+function fruitGeometry() {
+  const g = new THREE.SphereGeometry(FRUIT_R, 11, 8), p = g.attributes.position, col = [], own = [], c = new THREE.Color(), w = new THREE.Color(1, 1, 1), red = new THREE.Color(0.95, 0.42, 0.34);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) / FRUIT_R, y = p.getY(i) / FRUIT_R, z = p.getZ(i) / FRUIT_R, r = Math.hypot(x, z), seam = Math.exp(-((Math.atan2(z, x) - 1.2) ** 2) * 22) * r;
+    const k = 1 - 0.055 * seam, dy = y > 0 ? -0.34 * Math.exp(-r * r * 9) : 0.12 * Math.exp(-r * r * 14);
+    p.setXYZ(i, x * k * FRUIT_R, (y + dy) * FRUIT_R, z * k * FRUIT_R);
+    c.copy(w).lerp(red, 0.8 * Math.max(0, x * 0.6 + y * 0.45)).multiplyScalar(1 - 0.16 * seam - 0.25 * Math.exp(-r * r * 30)); col.push(c.r, c.g, c.b); own.push(1);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('skin', new THREE.Float32BufferAttribute(own, 1)); g.computeVertexNormals();
+  const plain = (q, hex) => { const n = q.attributes.position.count; c.set(hex); q.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3)); q.setAttribute('skin', new THREE.Float32BufferAttribute(new Float32Array(n), 1)); return q; };
+  const stem = new THREE.CylinderGeometry(0.0035, 0.0045, 0.07, 4, 1, true); stem.rotateZ(0.14); stem.translate(-0.004, FRUIT_R * 0.66 + 0.032, 0);
+  const leaf = new THREE.PlaneGeometry(0.05, 0.11, 2, 3), l = leaf.attributes.position;
+  for (let i = 0; i < l.count; i++) { const u = l.getY(i) / 0.11 + 0.5, v = l.getX(i) / 0.025; l.setXYZ(i, v * 0.025 * Math.sin(Math.PI * Math.min(0.99, u * 0.97 + 0.03)) ** 0.8, 0.012 * Math.abs(v) - 0.05 * u * u, u * 0.11); }
+  leaf.rotateY(0.9); leaf.translate(0, FRUIT_R * 0.66 + 0.055, 0); leaf.computeVertexNormals();
+  return mergeGeometries([g, plain(stem, '#5a4630'), plain(leaf, '#5f8a3c')]);
+}
+
 export class Orchard {
   constructor(scene, terrain, colliders) {
     this.terrain = terrain;
     this.trees = [];
     this.fruits = [];
     const rnd = mulberry32(31);
-    const fruitGeo = new THREE.SphereGeometry(FRUIT_R, 14, 10);
-    // blush toward one side via vertex colours (times each fruit's own colour per instance)
-    const col = [];
-    const pa = fruitGeo.attributes.position;
-    for (let i = 0; i < pa.count; i++) {
-      const y = pa.getY(i) / FRUIT_R, x = pa.getX(i) / FRUIT_R;
-      const blush = Math.max(0, x * 0.6 + y * 0.5);
-      const c = new THREE.Color(1, 1, 1).lerp(new THREE.Color(0.9, 0.55, 0.45), blush * 0.8);
-      col.push(c.r, c.g, c.b);
-    }
-    fruitGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    const fruitMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
-    const MAXF = ORCHARD.length * 14;
+    const fruitGeo = fruitGeometry();
+    const fruitMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide });
+    fruitMat.customProgramCacheKey = () => 'fruit-skin';
+    fruitMat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float skin;').replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvColor.rgb = mix(color.rgb, vColor.rgb, skin);\n#endif'); };
+    const MAXF = ORCHARD.length * 24;
     this.fruitMesh = new THREE.InstancedMesh(fruitGeo, fruitMat, MAXF);
-    this.fruitMesh.castShadow = true;
+    // (the crown's own shade hides a fruit's: no second drawing of every one for it)
+    this.fruitMesh.castShadow = false;
     this.fruitMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.fruitMesh.frustumCulled = false;
     scene.add(this.fruitMesh);
-    // little stem+leaf on hanging fruit is implied by the dark tip; keep it light
 
     this.kindCol = Object.fromEntries(Object.entries(FRUIT_KINDS).map(([k, v]) => [k, new THREE.Color(v.col)]));
     ORCHARD.forEach((o, i) => {
@@ -58,10 +70,11 @@ export class Orchard {
       colliders.addCircle(o.x, o.z, 0.3, 'fruittree');
       const tree = { obj: t, pos: new THREE.Vector3(o.x, y, o.z), shake: 0, cooldown: 0, fruits: [], kind, kindId: o.kind || 'peach' };
       // hang fruit under outer tips
-      const tips = t.tips.filter((p) => !p.small).sort(() => rnd() - 0.5).slice(0, 10);
-      for (const tip of tips) {
-        const hang = tip.p.clone().add(new THREE.Vector3(0, -0.45 - rnd() * 0.3, 0)).applyMatrix4(t.group.matrixWorld);
-        const f = { tree, hang, pos: hang.clone(), vel: new THREE.Vector3(), state: 'hang', regrow: 0, spin: new THREE.Euler(), id: this.fruits.length };
+      const tips = t.tips.filter((p) => !p.small).map((p) => [rnd(), p]).sort((a, b) => a[0] - b[0]).slice(0, 11).map((q) => q[1]);
+      // one or two to a twig, close under its leaves
+      for (const tip of tips) for (let k = 0, two = rnd() < 0.7 ? 2 : 1; k < two; k++) {
+        const hang = tip.p.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.3 + (k ? 0.11 : 0), -0.1 - rnd() * 0.26, (rnd() - 0.5) * 0.3)).applyMatrix4(t.group.matrixWorld);
+        const f = { tree, hang, pos: hang.clone(), vel: new THREE.Vector3(), state: 'hang', regrow: 0, spin: new THREE.Euler((rnd() - 0.5) * 0.35, rnd() * 6.28, (rnd() - 0.5) * 0.35), id: this.fruits.length };
         this.fruits.push(f); tree.fruits.push(f);
       }
       this.trees.push(tree);
@@ -95,7 +108,7 @@ export class Orchard {
   }
   collect(f) { f.state = 'gone'; f.regrow = 90 + Math.random() * 60; }
 
-  update(dt, env) {
+  update(dt, env, eye) {
     const visibleSeason = env.snowCover < 0.5;
     let n = 0;
     for (const t of this.trees) {
@@ -108,7 +121,7 @@ export class Orchard {
     for (const f of this.fruits) {
       if (f.state === 'gone') {
         f.regrow -= dt;
-        if (f.regrow <= 0) { f.state = 'hang'; f.pos.copy(f.hang); }
+        if (f.regrow <= 0) { f.state = 'hang'; f.pos.copy(f.hang); f.spin.x = f.spin.z = 0.1; }
         continue;
       }
       if (f.state === 'hang') {
@@ -131,7 +144,8 @@ export class Orchard {
         }
         f.spin.x += f.vel.z * dt / FRUIT_R; f.spin.z -= f.vel.x * dt / FRUIT_R;
       }
-      if (!visibleSeason && f.state === 'hang') continue;
+      // too small to see from across the valley
+      if (!visibleSeason && f.state === 'hang' || eye && f.pos.distanceToSquared(eye) > 4900) continue;
       this.q.setFromEuler(f.spin);
       this.m4.compose(f.pos, this.q, this.one.set(...f.tree.kind.s));
       this.fruitMesh.setColorAt(n, this.kindCol[f.tree.kindId]);

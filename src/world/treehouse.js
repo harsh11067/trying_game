@@ -1,5 +1,6 @@
 // The giant blossom tree with a little house in its trunk, a deck, twin staircases,
 // a porch bench and a thick limb to sit on.
+import { pothos, broadleaf, sprays } from './houseplant.js';
 import * as THREE from 'three';
 import { TREEHOUSE, LAKE } from './layout.js';
 import { makeBlossomTree } from './trees.js';
@@ -296,7 +297,7 @@ export class Treehouse {
       };
       m.customProgramCacheKey = () => 'ao-direct';
     };
-    const pieces = new Map();
+    const pieces = new Map(), gone = [];
     g.traverse((o) => {
       if (!o.isMesh) return;
       let n = o; while (n && !/^YG_Furn_/.test(n.name || '')) n = n.parent;
@@ -308,6 +309,7 @@ export class Treehouse {
         const b = o.geometry.boundingBox, pa = o.geometry.attributes.position, uv = o.geometry.attributes.uv;
         for (let i = 0; i < pa.count; i++) uv.setXY(i, (pa.getX(i) - b.min.x) / (b.max.x - b.min.x), (pa.getY(i) - b.min.y) / (b.max.y - b.min.y));
       }
+      if ((/^(Bookshelf|Plant)$/.test(piece) && o.material.name === 'MI_YG_Leaf') || (piece === 'TableSet' && /Leaf|Blossom|DarkWood/.test(o.material.name))) { o.visible = false; gone.push(o); return; }
       o.material = baseFor(o.material);
       o.castShadow = false; o.receiveShadow = true;
     });
@@ -323,6 +325,10 @@ export class Treehouse {
         o.material = m;
       }
     });
+    // the plant on the bookshelf, spilling over its front; the big one on the floor; and the vase, which goes with the year
+    for (const o of gone) o.removeFromParent();
+    g.add(pothos({ at: new THREE.Vector3(2.27, 1.6, 2.56), out: new THREE.Vector3(-1, 0, 0), edge: 0.155, drops: [[-0.13, 0.34], [-0.05, 0.58], [0.06, 0.24], [0.13, 0.46]] }));
+    g.add(broadleaf({ at: new THREE.Vector3(2.08, 0.285, 3.5) })); this.vase = sprays({ at: new THREE.Vector3(0.984, 0.874, 3.183) }); this.vase.forEach((o, i) => { o.visible = i === 0; g.add(o); });
     this.root.add(g);
     this.interior = g;
     await furnish(this, loader).catch((e) => console.warn('the furniture did not load', e));

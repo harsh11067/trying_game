@@ -622,7 +622,7 @@ export class Activities {
     const yaw = Math.PI;                                   // the dock runs out north (-z)
     const from = new V(dockEnd.x, dockEnd.y, dockEnd.z + 0.6), to = new V(dockEnd.x, WATER_LEVEL - player.swimY, dockEnd.z - 3.6);
     player.locked = true; w.speed = 0; w.setMode('idle'); player.vel.set(0, 0);
-    let t = 0, phase = 'in';
+    let t = 0, phase = 'in', up = false, hit = false;
     const start = p.clone();
     this.showPrompt(null);
     this.active = {
@@ -637,16 +637,18 @@ export class Activities {
         } else if (phase === 'air') {
           const k = Math.min(1, t / 0.95), arc = Math.sin(Math.PI * Math.min(1, k * 1.15)) * 0.9;
           p.lerpVectors(from, to, k * k * (3 - 2 * k)); p.y = from.y + (to.y - from.y) * k * k + arc;
+          if (!hit && k > 0.4 && p.y < WATER_LEVEL - 0.12) { hit = true; const at = { x: p.x, z: p.z - 0.1 }; lake.addRipple(at.x, at.z, 2.8); for (let i = 0; i < 6; i++) { const a = i * 1.05, r = 0.45 + (i % 3) * 0.16; lake.addRipple(at.x + Math.cos(a) * r, at.z + Math.sin(a) * r, 0.7); } player.onSplash?.(at, 6.6); }
           if (k >= 1) {
-            phase = 'splash'; t = 0;
-            audio?.splash(1.3); lake?.addRipple(to.x, to.z, 1.6); lake?.addRipple(to.x + 0.4, to.z - 0.3, 1.1);
-            for (let i = 0; i < 5; i++) lake?.addRipple(to.x + (Math.random() - 0.5) * 1.6, to.z + (Math.random() - 0.5) * 1.6, 0.6 + Math.random() * 0.6);
+            phase = 'splash'; t = 0; player.under = true;
             rig?.stop(0.35);
           }
         } else if (phase === 'splash') {
-          p.copy(to);
-          if (t > 0.35) {
-            player.swimming = true; player.swimW = 1; player.locked = false; this.active = null; this.app.toldSwim = true;
+          // under, a glide through the green, and up again already swimming
+          const q = Math.min(1, t / 1.25), deep = Math.min(1.25, Math.max(0, lake.depthAt(to.x, to.z) - player.swimY - 0.5));
+          p.set(to.x, to.y - deep * Math.sin(Math.PI * Math.pow(q, 0.62)), to.z - 2.1 * (1 - (1 - q) ** 2)); player.swimW = Math.min(1, t / 0.45);
+          if (q > 0.86 && !up) { up = true; audio?.fx?.('splash', { vol: 0.16, rate: 1.3 }); lake.addRipple(p.x, p.z, 1.1); this.app.splash?.at(p.x, WATER_LEVEL, p.z - 0.2, 0.22); }
+          if (q >= 1) {
+            player.swimming = true; player.under = false; player.swimW = 1; player.locked = false; this.active = null; this.app.toldSwim = true;
             cam.clearShot?.();
             this.toast('Splash! The water is cool and clear. Swim with WASD, Shift to go faster; head for the shore to climb out.', 5);
           }

@@ -53,6 +53,9 @@ button { font: inherit; color: inherit; }
 
 /* ---------------------------------------------------------------- title & loading */
 h1 { font-family: var(--serif); font-weight: 400; font-size: var(--fs-display); line-height: 1.1; letter-spacing: -0.01em; margin: 0; text-shadow: 0 2px 30px rgba(0,0,0,0.35); }
+/* the title's face has no u with a macron, and a letter borrowed from another face showed: the bar is drawn over its own u */
+.mac { position: relative; display: inline-block; line-height: 1; margin-left: -0.05em; }
+.mac::after { content: ''; position: absolute; left: 0.13em; right: 0.15em; top: 0.245em; height: 0.05em; background: currentColor; }
 .sub { font-family: var(--serif); font-weight: 400; font-size: var(--fs-sub); line-height: 1.3; margin: 12px 0 0; color: var(--ink-dim); letter-spacing: 0.02em; }
 .jp { font-family: 'Yugure Kanji', var(--serif); font-size: clamp(1rem, 1.6vw, 1.25rem); line-height: 1.2; letter-spacing: 0.5em; margin: 0 0 14px 0.5em; color: var(--ember); opacity: 0.85; }
 .jp-inline { font-family: 'Yugure Kanji', var(--serif); font-size: 0.55em; letter-spacing: 0.2em; color: var(--ember); margin-left: 0.4em; vertical-align: 0.15em; }

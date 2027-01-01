@@ -94,5 +94,7 @@ export function stirHouse(T, env, dt, camPos) {
   }
   // nobody sees the washing taken in: things change only while he is away, or before the first look
   T.dressT = (T.dressT ?? 0) - dt; if (T.dressT > 0) return; T.dressT = 1.5; const S = T.seasonal, away = !T.dressed || !camPos || camPos.distanceTo(T.root.position) > 45 || T.insideW > 0.9, cold = env.snowCover > 0.35, fall = env.autumnW > 0.45 || cold;
+  // fresh stems for the vase, picked while he was out
+  if (T.vase && (!T.dressed || !camPos || T.insideW < 0.1)) { const k = cold ? 3 : env.autumnW > 0.5 ? 2 : env.summerW > 0.5 ? 1 : 0; T.vase.forEach((o, i) => { o.visible = i === k; }); }
   if (!away) return; T.dressed = true; S.persimmons.visible = fall; S.hat.visible = !fall; S.vine.visible = !cold; S.blooms.visible = !cold && env.autumnW < 0.6; S.airing.visible = env.rain < 0.1 && !cold && env.hour > 7.5 && env.hour < 17.5;
 }
