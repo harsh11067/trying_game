@@ -14,14 +14,14 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const clamp01 = (v) => Math.max(0, Math.min(1, v)), rnd = (a, b) => a + Math.random() * (b - a), ramp = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 // a step on each kind of ground: which recording, how loud, how bright when he walks (running is brighter), how fast it is played
 const STEP = {
-  grass: ['turf', 0.8, 2600, 1, 'turfrun'], leaves: ['leaves', 0.6, 2900], dirt: ['dirt', 0.72, 3000], sand: ['dirt', 0.8, 1500, 0.86], gravel: ['gravel', 0.68, 4200], mud: ['mud', 0.8, 2900], stone: ['stone', 0.72, 4200], wood: ['wood', 0.62, 2600],
-  needles: ['turf', 0.72, 1300, 0.86, 'turfrun'], snow: ['snow', 0.8, 3600],
+  grass: ['blade', 0.8, 17000, 1, 'bladerun'], leaves: ['leaves', 0.66, 17000], dirt: ['dirt', 0.46, 3000], sand: ['dirt', 0.56, 1300, 0.86], gravel: ['gravel', 0.4, 3200], mud: ['mud', 0.58, 2400], stone: ['stone', 0.38, 3000], wood: ['wood', 0.34, 2400],
+  needles: ['blade', 0.68, 17000, 1, 'bladerun'], snow: ['snow', 0.27, 2800],
 };
-const MADE = { snow: 0.72, iron: 0.42, wool: 0.3, water: 0.4, stone: 0.5, wood: 0.7, dirt: 0.8, grass: 0.8 };      // and the ones made in code, to sit beside them
+const MADE = { snow: 0.72, iron: 0.27, wool: 0.2, water: 0.27, stone: 0.35, wood: 0.45, dirt: 0.8, grass: 0.8 };      // and the ones made in code, to sit beside them
 // recordings beside the made sounds of the same name: how much to take off or put on so that callers need not care which one plays
 const TRIM = { creak: 1, dirt: 1, grass: 1, wood: 1, stone: 1, moo: 1, hoof: 1, clop: 1, stones: 1 };
 
-const LOOSE = /^(snow|leaves|dirt|sand|gravel|mud)$/;
+const LOOSE = /^(snow|dirt|sand|gravel|mud)$/;
 const VOICE = new WeakMap();                                   // buffer → what brings its loudest 0.4 s to −12 dB
 const evenVoice = (b) => { let k = VOICE.get(b); if (k) return k; const d = b.getChannelData(0), w = Math.floor(b.sampleRate * 0.4); let m = 1e-9; for (let i = 0; i < d.length; i += w) { let e = 0; const n = Math.min(d.length, i + w); for (let j = i; j < n; j++) e += d[j] * d[j]; m = Math.max(m, e / w); } VOICE.set(b, k = Math.min(1.6, 0.251 / Math.sqrt(m))); return k; };
 
@@ -29,7 +29,7 @@ export class Audio {
   constructor(bank) {
     this.bank = bank;
     this.ctx = null; this.muted = false; this.started = false;
-    this.settings = { master: 1, music: 0.7, ambience: 1, tempo: 1 };
+    this.settings = { master: 0.65, music: 0.65, ambience: 0.85, tempo: 1 };
     this.ducked = false;     // an external player (Spotify / YouTube) is playing
     this.acc = 0;
     this.env = { snow: 0 }; this.rec = new Recordings(); this.gust = 0; this.shut = 0; this.nextBolt = 20; this.snap = 0; this.lastKind = 'grass';
@@ -53,13 +53,15 @@ export class Audio {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 2.5; comp.attack.value = 0.02; comp.release.value = 0.3;
     const makeup = ctx.createGain(); makeup.gain.value = 1.6;
-    this.master.connect(comp).connect(makeup).connect(ctx.destination);
+    // the whole of it a little rounder at the top: nothing in the valley should prick the ear
+    const round = ctx.createBiquadFilter(); round.type = 'highshelf'; round.frequency.value = 4200; round.gain.value = -3;
+    this.master.connect(round).connect(comp).connect(makeup).connect(ctx.destination);
     // buses
     this.ambBus = ctx.createGain(); this.ambBus.connect(this.master);
     // everything that is out of doors goes through the walls of whatever room he is in
     this.outBus = ctx.createGain(); this.walls = ctx.createBiquadFilter(); this.walls.type = 'lowpass'; this.walls.frequency.value = 18000; this.walls.Q.value = 0.4; this.outBus.connect(this.walls).connect(this.ambBus);
     // and rain is heard on the roof
-    this.roof = ctx.createBiquadFilter(); this.roof.type = 'lowpass'; this.roof.frequency.value = 1700; this.roof.Q.value = 0.3; const roofLow = ctx.createBiquadFilter(); roofLow.type = 'highpass'; roofLow.frequency.value = 180; this.roof.connect(roofLow).connect(this.ambBus);
+    this.roof = ctx.createBiquadFilter(); this.roof.type = 'lowpass'; this.roof.frequency.value = 1150; this.roof.Q.value = 0.3; const roofLow = ctx.createBiquadFilter(); roofLow.type = 'highpass'; roofLow.frequency.value = 180; this.roof.connect(roofLow).connect(this.ambBus);
     this.sfxBus = ctx.createGain(); this.sfxBus.connect(this.master);
     this.musicBus = ctx.createGain(); this.musicBus.gain.value = 0; this.musicBus.connect(this.master);
     // one shared room: a short (2.2 s) impulse is far lighter than the old 3.2 s one
@@ -164,9 +166,9 @@ export class Audio {
     if (this.env.snow > 0.5 && STEP[kind] && !/^(wood|stone)$/.test(kind)) kind = 'snow';
     const run = clamp01((speed - 1.7) / 3.4), side = this.foot = -(this.foot || 1), S = STEP[kind], t = S && (S[4] && run > 0.4 && this.rec.take(S[4]) || this.rec.take(S[0])), rev = this.roomRev || 0, room = this.roomSmall || 0;
     if (t) {
-      this.play(t.buf, { ...t, vol: S[1] * (LOOSE.test(kind) ? 0.5 + 0.06 * run : 0.5 + 0.28 * run) * rnd(0.8, 1.1) * soft, rate: (S[3] || 1) * rnd(0.93, 1.06), pan: side * 0.06, lp: S[2] * (LOOSE.test(kind) ? 1 - 0.42 * run : 1 + 0.35 * run) * rnd(0.85, 1.15), rev, room });
-      // the weight of him in the ground under it: without that a run through snow or leaves is only hiss
-      const e = LOOSE.test(kind) && this.rec.take('turfrun'); if (e) this.play(e.buf, { ...e, vol: (0.16 + 0.34 * run) * (kind === 'leaves' ? 0.7 : 1) * rnd(0.85, 1.1) * soft, rate: rnd(0.9, 1.02), pan: side * 0.06, lp: kind === 'snow' ? 420 : 620 });
+      this.play(t.buf, { ...t, vol: S[1] * (LOOSE.test(kind) ? 0.42 + 0.3 * run : 0.5 + 0.24 * run) * rnd(0.88, 1.06) * soft, rate: (S[3] || 1) * rnd(0.93, 1.06), pan: side * 0.06, lp: S[2] * (LOOSE.test(kind) ? 1 - 0.42 * run : 1 + 0.35 * run) * rnd(0.85, 1.15), rev, room });
+      // the weight of him in the ground under it: without that a run through snow or sand is only hiss
+      const e = LOOSE.test(kind) && this.rec.take('turfrun'); if (e) this.play(e.buf, { ...e, vol: (0.12 + 0.24 * run) * rnd(0.85, 1.1) * soft, rate: rnd(0.9, 1.02), pan: side * 0.06, lp: kind === 'snow' ? 420 : 620 });
       if (kind === 'gravel' && Math.random() < 0.05 + 0.08 * run) this.fx('stones', { vol: rnd(0.05, 0.13), rate: rnd(0.95, 1.2), pan: side * 0.25, when: this.ctx.currentTime + 0.09 });      // one got away down the slope
     } else {
       const v = 0.22 + Math.min(1, speed / 5) * 0.25, name = /^(iron|stone|wool|wood|water|snow|dirt)$/.test(kind) ? kind : /^(sand|gravel|mud)$/.test(kind) ? 'dirt' : 'grass';
@@ -175,7 +177,7 @@ export class Audio {
     if (Math.random() < 0.34 - 0.2 * run) this.fx('swish', { vol: 0.016, rate: 0.7 + Math.random() * 0.2, lp: 2600 });      // his coat
   }
   // coming down from a jump: the other foot, a moment after the first, and the weight of him
-  land(v) { if (!this.ctx || this.muted || this.lastKind === 'water') return; const k = clamp01((v - 1.5) / 7); setTimeout(() => this.step(this.lastKind, 2.5 + 3 * k, 0.8), 45 + Math.random() * 30); this.fx('thud', { vol: 0.12 + 0.4 * k, rate: rnd(0.8, 0.95), room: this.roomSmall || 0, rev: this.roomRev || 0 }); }
+  land(v) { if (!this.ctx || this.muted || this.lastKind === 'water') return; const k = clamp01((v - 1.5) / 7); setTimeout(() => this.step(this.lastKind, 2.5 + 3 * k, 0.8), 45 + Math.random() * 30); this.fx('thud', { vol: 0.08 + 0.26 * k, rate: rnd(0.8, 0.95), room: this.roomSmall || 0, rev: this.roomRev || 0 }); }
   splash(big = 1) { this.fx('splash', { vol: 0.5 * big, rate: 1.1 - big * 0.2, rev: 0.2 }); }
   plop() { this.fx('plop', { vol: 0.35, rate: 0.9 + Math.random() * 0.3 }); }
   thud() { this.fx('thud', { vol: 0.5, rate: 0.9 + Math.random() * 0.2 }); }
@@ -255,7 +257,7 @@ export class Audio {
     // (some of the recordings wait a second or two before the clap: begin at the clap)
     const d = t.buf.getChannelData(0), sr = t.buf.sampleRate, a = Math.floor((t.from || 0) * sr), n = Math.min(d.length - a, 4 * sr); let pk = 0, i = 0; for (let k = 0; k < n; k += 7) pk = Math.max(pk, Math.abs(d[a + k])); while (i < n && Math.abs(d[a + i]) < pk * 0.12) i++;
     const lead = Math.max(0, i / sr - 0.05);
-    return this.play(t.buf, { from: (t.from || 0) + lead, len: t.len ? t.len - lead : 0, vol: 0.95 * near ** 0.75, lp: 260 + 5200 * near ** 1.5, rate: rnd(0.9, 1.05), pan, rev: 0.2, bus: this.outBus, when: this.ctx.currentTime + Math.min(16, km / 0.343) });
+    return this.play(t.buf, { from: (t.from || 0) + lead, len: t.len ? t.len - lead : 0, vol: 0.6 * near ** 0.75, lp: 260 + 5200 * near ** 1.5, rate: rnd(0.9, 1.05), pan, rev: 0.2, bus: this.outBus, when: this.ctx.currentTime + Math.min(16, km / 0.343) });
   }
 
   // ctx: where the ear is (main.js audioContext), or a function that finds out
@@ -273,7 +275,7 @@ export class Audio {
     const snap = this.snap > 0; if (snap) this.snap--; const q = snap ? 0.06 : 0.45, slow = snap ? 0.06 : 1.4, T = env.elapsed || 0, x = ctx.x || 0, z = ctx.z || 0, rx = (ctx.rx || 0) * 9, rz = (ctx.rz || 0) * 9;
     const gl = gustAt(x - rx, z - rz, T), gc = gustAt(x, z, T), gr = gustAt(x + rx, z + rz, T), gust = ramp(0.22, 0.95, gl * 0.25 + gc * 0.5 + gr * 0.25), lean = (gr - gl) * 0.45;
     const W = clamp01((env.wind - 0.08) / 0.95) * (1 + Math.min(1, (ctx.height || 0) * 0.03)) * (1 - 0.5 * night * (1 - rain)), alt = ramp(16, 52, ctx.alt || 0), tree = ctx.treeNear, cedar = ctx.cedar || 0, pine = Math.max(cedar, snow, 0.35 + 0.45 * alt), shut = this.shut = (ctx.indoor || 0) * (ctx.walls ?? 0.8); this.gust = gust * W;
-    this.walls.frequency.setTargetAtTime(18000 * (620 / 18000) ** shut, now, snap ? 0.05 : 0.25); this.outBus.gain.setTargetAtTime(1 - 0.58 * shut, now, snap ? 0.05 : 0.25);
+    this.walls.frequency.setTargetAtTime(18000 * (400 / 18000) ** shut, now, snap ? 0.05 : 0.25); this.outBus.gain.setTargetAtTime(1 - 0.58 * shut, now, snap ? 0.05 : 0.25);
     const B = this.beds, air = 0.15 + 1.2 * gust, fresh = Math.min(1.3, W * air * 1.25); B.open.tone(900 + 7500 * fresh, q); B.pines.tone(1700 + 11000 * fresh, q); B.foliage.tone(2300 + 13000 * fresh, q); B.high.tone(1500 + 9000 * fresh, q);
     B.open.set((0.045 + 0.34 * W * air) * (1 - 0.6 * tree) * (1 - 0.7 * alt), q, lean);
     B.foliage.set((0.03 + 0.62 * W * air) * tree * (1 - pine) * (1 - snow), q, lean);

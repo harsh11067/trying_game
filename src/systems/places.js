@@ -61,6 +61,6 @@ export class Places {
     if (y < 3.2 && coastDist(p.x, p.z) < 26) return 'sand'; const wet = Math.max(T.uniforms.uWet.value, f.env.rain);
     if (kind === 'dirt') return inYard(p.x, p.z) || y > 17 ? 'gravel' : wet > 0.4 ? 'mud' : 'dirt';
     if (Math.hypot(p.x - CEDAR_WOOD.x, p.z - CEDAR_WOOD.z) < CEDAR_WOOD.r * 0.9) return 'needles';
-    const d = forestDensity(p.x, p.z), i = Math.floor(p.x / 2.2), j = Math.floor(p.z / 2.2), r = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1; return y < 30 && r < d * (f.env.autumnW > 0.4 ? 1.5 : 0.45) ? 'leaves' : y > 34 ? 'gravel' : 'grass';
+    const d = forestDensity(p.x, p.z), i = Math.floor(p.x / 2.2), j = Math.floor(p.z / 2.2), r = Math.abs(Math.sin(i * 127.1 + j * 311.7) * 43758.5453) % 1; return y < 30 && r < d * (f.env.autumnW > 0.4 ? 1.5 : 0.12) ? 'leaves' : y > 34 ? 'gravel' : 'grass';
   }
 }

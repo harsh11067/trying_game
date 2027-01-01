@@ -6,7 +6,7 @@
 import SHEET from '../data/sounds.json';
 
 const url = (n) => `${import.meta.env.BASE_URL}sounds/${n}.ogg`;
-const EARLY = ['turf', 'turfrun', 'leaves', 'gravel', 'dirt', 'wood', 'mud', 'stone', 'hoof', 'clop', 'creak', 'stones'];      // small, and wanted at once
+const EARLY = ['blade', 'bladerun', 'turfrun', 'leaves', 'gravel', 'dirt', 'wood', 'mud', 'stone', 'hoof', 'clop', 'creak', 'stones'];      // small, and wanted at once
 const PLAIN = /^(pines|open|howl|foliage|rain|sea|lap|stream|high|mill|boiler|wade|brook|fire)$/;                                               // nothing above 14 kHz worth the room it takes
 const curve = (up) => Float32Array.from({ length: 33 }, (_, i) => (up ? Math.sin((i / 32) * Math.PI / 2) : Math.cos((i / 32) * Math.PI / 2)));
 const UP = curve(true), DOWN = curve(false);

@@ -143,7 +143,6 @@ def pick(x, L, n, want=None):  # the n most alike in length and loudness, in the
 
 def steps(pat, ss, t, n, f=80, am=14, **k): x = clean(hp(load(pat, ss, t, 1), f, 2), amount=am); return pick(x, hits(x, **k), n)
 def shot_grass(): return steps('ID 1253', 0, 23.4, 12, 160, 10, gap=0.42, thr=7, length=0.3, tail=13, rise=9)
-def shot_leaves(): return steps('ID 0137', 0, 62, 14, 230, 12, gap=0.42, thr=8, length=0.34, tail=15, rise=11, least=0.27)
 def shot_gravel(): return steps('ID 3216', 0, 18, 14, 90, 12, gap=0.34, thr=9, length=0.3, tail=16, rise=13)
 def shot_dirt(): return steps('362137', 0.1, 14, 14, 130, 18, gap=0.3, thr=9, length=0.24, tail=17, rise=14)
 def shot_wood(): return steps('ID 0165', 0, 8.6, 12, 42, 14, gap=0.33, thr=16, length=0.42, tail=24)
@@ -164,8 +163,21 @@ def shot_snow(): return steps('ID 2890', 0, 45, 14, 160, 10, gap=0.6, thr=7, len
 def shot_moo2(): x = clean(hp(load('513558', 0, 10.3, 1), 90, 3), floor=20, amount=18); return [cut(x, 1.75, 4.85, 0.08, 0.35), cut(x, 6.95, 9.7, 0.05, 0.4)]
 def shot_train(): x = hp(load('125211', 44.5, 44), 45, 2); return [cut(x, 0, 43.5, 1.2, 8)]
 
-# Turf under a boot. The grass recording by itself is nearly all hiss (half of it above 6 kHz): a tick-tick-tick at a run. What one hears of
-# one's own feet in a meadow is mostly the soft knock of the heel in the earth, and some way under it the blades giving way, dark and slow.
+# A boot through grass: a brush, not a crush. Evened out, cut short or robbed of its top the same recording turns to snow (a sound tagger hears it
+# so too); left airy, let in slowly and long enough for one foot's brush to run into the next, it is a meadow. The heel is only felt.
+def brush(n, src, step, length, up, top, heel, first=0, low=250):
+    x = hp(load(*src, 1), 200, 2); H = hits(clean(x, amount=8), gap=0.42, **step); r = np.random.default_rng(21 + first); out = []
+    for i in range(n):
+        a = max(0, H[(i * 5 + first) % len(H)][0] - 0.1); y = hp(x[int(a * SR):int((a + length) * SR)], low, 1); lo = lp(y, 4500, 1); y = (lo + (y - lo) * top)[:, 0]
+        m, q = int(up * SR), len(y) // 2; y[:m] *= np.sin(np.linspace(0, np.pi / 2, m)) ** 2; y[-q:] *= np.cos(np.linspace(0, np.pi / 2, q)) ** 2; y /= np.sqrt(uniform_filter1d(y ** 2, int(SR * 0.05)).max()) + 1e-9
+        t = np.arange(len(y)) / SR; h = np.sin(2 * np.pi * r.uniform(70, 82) * t) * np.exp(-t * 26) * (1 - np.exp(-t * 90)); out.append((y + h / np.abs(h).max() * heel)[:, None])      # (no heel at a run: thump upon thump is a march)
+    return out
+MEADOW = (('ID 1253', 0, 23.4), dict(thr=7, length=0.34, tail=18, rise=14, least=0.3)); LITTER = (('ID 0137', 0, 62), dict(thr=8, length=0.34, tail=15, rise=11, least=0.27))
+def shot_blade(): return brush(16, *MEADOW, 0.74, 0.15, 2.0, 0.04)
+def shot_bladerun(): return brush(16, *MEADOW, 0.52, 0.09, 2.2, 0, 1, 900)
+def shot_leaves(): return brush(16, *LITTER, 0.55, 0.07, 1.2, 0.08)      # dry leaves, the same way: they give, they do not crack
+
+# The weight of him going into soft ground: the knock of a heel in earth. It lies under his steps in snow, sand, mud and dust.
 def slow(y, k): n = int(len(y) / k); return np.interp(np.arange(n) * k, np.arange(len(y)), y[:, 0])[:, None]
 def turf(n, run):
     r = np.random.default_rng(7 + run); blades = [slow(y, 0.62 if run else 0.7) for y in steps('ID 1253', 0, 23.4, 12, 160, 10, gap=0.42, thr=7, length=0.3, tail=13, rise=9)]; earth = steps('362137', 0.1, 14, 14, 60, 18, gap=0.3, thr=9, length=0.24, tail=17, rise=14); pad = steps('ID 0165', 0, 8.6, 12, 42, 14, gap=0.33, thr=16, length=0.42, tail=24); out = []
@@ -180,13 +192,12 @@ def turf(n, run):
         b = unit(lp(lp(hp(blades[(i * 7) % len(blades)], 260, 1), 900, 1), 2300, 2)); a = int(SR * 0.045); b = b.copy(); b[:a] *= (np.linspace(0, 1, a) ** 1.6)[:, None]; lay(b, 0.0, r.uniform(0.3, 0.42) * (0.85 if run else 1.0))
         e = int(SR * 0.12); y[-e:] *= (np.cos(np.linspace(0, np.pi, e)) * 0.5 + 0.5)[:, None]; out.append(lp(y, 3600, 1))
     return out
-def shot_turf(): return turf(14, 0)
 def shot_turfrun(): return turf(16, 1)
 
 SHOTS = {  # name: (maker, loudness of the loudest 60 ms, kbit/s)
-    'grass': (shot_grass, -17, 56), 'leaves': (shot_leaves, -17, 56), 'gravel': (shot_gravel, -16, 56), 'dirt': (shot_dirt, -16, 56), 'wood': (shot_wood, -15, 56), 'mud': (shot_mud, -16, 56), 'stone': (shot_stone, -16, 56),
+    'grass': (shot_grass, -17, 56), 'leaves': (shot_leaves, -20, 72), 'gravel': (shot_gravel, -16, 56), 'dirt': (shot_dirt, -16, 56), 'wood': (shot_wood, -15, 56), 'mud': (shot_mud, -16, 56), 'stone': (shot_stone, -16, 56),
     'clop': (shot_clop, -15, 56), 'hoof': (shot_hoof, -15, 48), 'stones': (shot_stones, -17, 56), 'owl': (shot_owl, -16, 48), 'moo': (shot_moo, -16, 48), 'creak': (shot_creak, -17, 56), 'thunder': (shot_thunder, -13, 64),
-    'turf': (shot_turf, -18, 56), 'turfrun': (shot_turfrun, -18, 56), 'snow': (shot_snow, -17, 56), 'moo2': (shot_moo2, -15, 48), 'train': (shot_train, -14, 56),
+    'blade': (shot_blade, -20, 72), 'bladerun': (shot_bladerun, -20, 72), 'turfrun': (shot_turfrun, -18, 56), 'snow': (shot_snow, -17, 56), 'moo2': (shot_moo2, -15, 48), 'train': (shot_train, -14, 56),
 }
 
 

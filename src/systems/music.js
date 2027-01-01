@@ -10,11 +10,11 @@ const SCALES = {
   in: [0, 1, 5, 7, 8],      // miyako-bushi: the sunset sound
   minyo: [0, 3, 5, 7, 10],  // minor pentatonic (rain, winter)
 };
-// chords as pitch classes above the key, bass first; four progressions per scale
+// chords as pitch classes above the key, bass first; four progressions per scale. No chord holds two notes a half-step apart: that is unrest
 const CHORDS = {
   yo: { A: [0, 7, 9, 14], B: [5, 12, 9, 14], C: [2, 9, 5, 12], D: [7, 14, 9, 17], prog: ['ABAD', 'ACBD', 'BACD', 'ADCB'] },
   ryo: { A: [0, 7, 4, 9], B: [9, 16, 12, 19], C: [2, 9, 4, 7], D: [7, 14, 9, 16], prog: ['ADBC', 'ABCD', 'BCAD', 'ACDA'] },
-  in: { A: [0, 7, 8, 5], B: [5, 12, 8, 13], C: [1, 8, 5, 12], D: [7, 12, 5, 8], prog: ['ABCD', 'ACAD', 'BCAD', 'ABAD'] },
+  in: { A: [0, 7, 5, 12], B: [5, 12, 8, 17], C: [1, 8, 5, 13], D: [7, 12, 5, 19], prog: ['ABCD', 'ACAD', 'BCAD', 'ABAD'] },
   minyo: { A: [0, 7, 10, 15], B: [5, 12, 15, 10], C: [3, 10, 5, 7], D: [10, 17, 7, 15], prog: ['ABCD', 'ACBA', 'CDAB', 'ABAD'] },
 };
 const ARP = { 8: [0, 1, 2, 1, 3, 2, 1, 2], 6: [0, 1, 2, 3, 2, 1] };
@@ -22,6 +22,8 @@ const RHYTHMS = {
   8: [[2, 2, 4, 4, 4], [3, 1, 2, 2, 8], [2, 1, 1, 4, 6, 2], [4, 2, 2, 8], [1, 1, 2, 4, 8]],
   6: [[3, 3, 2, 1, 3], [1, 2, 3, 6], [2, 1, 3, 3, 3], [3, 2, 1, 6]],
 };
+
+const SOFT = { koto: 0.022, bell: 0.03, flute: 0.11, pad: 0.35 };      // seconds for a note to come in
 
 const R = Math.random;
 const pickOf = (a) => a[Math.floor(R() * a.length)];
@@ -34,19 +36,20 @@ export class Music {
     this.piece = null;
     this.nextTime = this.ctx.currentTime + 5;   // the first piece starts a few seconds in
     this.resting = false;
-    // one bus per instrument (pan + level), all into the music bus
+    // one bus per instrument (pan + level), all through one soft curtain into the music bus
+    const veil = this.ctx.createBiquadFilter(); veil.type = 'lowpass'; veil.frequency.value = 3200; veil.Q.value = 0.3; veil.connect(audio.musicBus);
     this.inst = {};
     const mk = (name, pan, level, rev) => {
       const g = this.ctx.createGain(); g.gain.value = level;
       const p = this.ctx.createStereoPanner(); p.pan.value = pan;
-      g.connect(p); p.connect(audio.musicBus);
+      g.connect(p); p.connect(veil);
       const r = this.ctx.createGain(); r.gain.value = rev; p.connect(r); r.connect(audio.reverbIn);
       this.inst[name] = g;
     };
-    mk('koto', -0.18, 0.55, 0.35);
-    mk('flute', 0.22, 0.32, 0.6);
-    mk('bell', 0.1, 0.22, 0.7);
-    mk('pad', 0, 0.2, 0.45);
+    mk('koto', -0.18, 0.42, 0.5);
+    mk('flute', 0.22, 0.25, 0.7);
+    mk('bell', 0.1, 0.15, 0.8);
+    mk('pad', 0, 0.24, 0.5);
   }
 
   mood(env, ctx) {
@@ -59,6 +62,9 @@ export class Music {
     else m = { name: 'night', scale: 'in', key: 57, bpm: 50, meter: 6, arp: 'bell', mel: 'koto', pad: 0.75, arpD: 0.3, melD: 0.3, rest: [35, 80] };
     if (winter && m.name !== 'rain') { m.scale = m.name === 'dusk' || m.name === 'night' ? 'in' : 'minyo'; m.arp = 'bell'; m.arpD *= 0.8; }
     if (env.autumnW > 0.5 && m.name === 'day') m.scale = 'in';
+    // at dusk and by night mostly the warm scales; the old sunset one, with its half-steps, now and then
+    if (!winter && /^(dusk|night)$/.test(m.name) && R() < 0.75) m.scale = pickOf(['yo', 'ryo']);
+    m.bpm *= 0.85; m.arpD *= 0.75;      // unhurried, and with air between the notes
     if (ctx.resting) { m.arpD = Math.min(1, m.arpD + 0.15); m.rest = [m.rest[0] * 0.6, m.rest[1] * 0.6]; }
     return m;
   }
@@ -79,13 +85,13 @@ export class Music {
     const m = this.mood(env, ctx);
     const ch = CHORDS[m.scale];
     const prog = pickOf(ch.prog).split('').map((c) => ch[c]);
-    const barsPerChord = m.bpm < 60 ? 1 : pickOf([1, 2]);
+    const barsPerChord = m.bpm < 51 ? 1 : pickOf([1, 2]);
     const a = this.motif(m.meter), b = this.motif(m.meter);
     // form: A A' B A, sometimes with a silent phrase for the melody
     const form = [a, this.vary(a), b, a].map((p) => (R() < 0.15 ? null : p));
     this.piece = {
       m, prog, barsPerChord, form,
-      bars: prog.length * barsPerChord * (m.bpm < 60 ? 3 : 4),
+      bars: prog.length * barsPerChord * (m.bpm < 51 ? 3 : 4),
       bar: 0, step: 0, melIdx: 0, melStep: 0, phrase: 0, nextMel: 0,
     };
   }
@@ -112,11 +118,11 @@ export class Music {
     const g = ctx.createGain();
     const sustained = inst === 'flute' || inst === 'pad';
     const life = s.buf.duration / src.playbackRate.value;
-    g.gain.setValueAtTime(vel, t);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + SOFT[inst]);      // stroked, not struck
     let end = t + life;
     if (sustained) {
       const rel = inst === 'pad' ? 1.4 : 0.35;
-      const hold = Math.min(dur, life - rel);
+      const hold = Math.max(SOFT[inst] + 0.01, Math.min(dur, life - rel));
       g.gain.setValueAtTime(vel, t + hold);
       g.gain.setTargetAtTime(0, t + hold, rel / 3);
       end = Math.min(end, t + hold + rel * 1.5);
@@ -211,6 +217,6 @@ export class Music {
   // a short three-note flourish (caught a fish, new day)
   chime() {
     const t = this.ctx.currentTime + 0.02;
-    [0, 4, 7, 12].forEach((s, i) => this.play('bell', 76 + s, t + i * 0.11, 0.5, 1));
+    [0, 4, 7, 12].forEach((s, i) => this.play('bell', 76 + s, t + i * 0.13, 0.4, 1));
   }
 }

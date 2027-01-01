@@ -9,7 +9,7 @@ import { initMap } from './map.js';
 import * as SP from './spotify.js';
 
 const KEY = 'yugure-settings-v1';
-const DEFAULTS = { master: 1, music: 0.7, ambience: 1, tempo: 1, timeSpeed: 1, link: '', duck: true, service: 'spotify' };
+const DEFAULTS = { master: 0.65, music: 0.65, ambience: 0.85, tempo: 1, timeSpeed: 1, link: '', duck: true, service: 'spotify' };
 const SPEEDS = [1, 2, 4, 8];
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,7 +19,12 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const spotifyRedirect = SP.handleRedirect().catch(() => null);
 
 function loadSettings() {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { return { ...DEFAULTS }; }
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+    // the valley used to start louder (100, 70, 100 %): whoever never moved those sliders gets the calmer start, a level someone chose stays
+    if (!s.calm) { for (const [k, was] of [['master', 1], ['music', 0.7], ['ambience', 1]]) if (s[k] === was) delete s[k]; }
+    return { ...DEFAULTS, ...s, calm: 1 };
+  } catch (e) { return { ...DEFAULTS, calm: 1 }; }
 }
 
 // ---------------------------------------------------------------- link parsing
