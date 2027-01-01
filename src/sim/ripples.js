@@ -59,7 +59,7 @@ export class Ripples {
               // (she outruns her own waves, and they would pile up into a wall: a rowing boat only draws a low V and a few curls of foam)
               float big = step(1.5, Q.w), sp = mix(Q.z, Q.z / (1.0 + 0.5 * Q.z), big); vec2 f = Q.xy; float al = dot(r, f) / Q.w, ac = dot(r, vec2(-f.y, f.x)) / P.z;
               float m = exp(-ac * ac * 1.6) * exp(-al * al * 1.6);
-              v += mix(1.0, 0.24, big) * m * al * 2.6 * sp * ${DT.toFixed(6)} * 6.0;
+              v += mix(1.0, 0.07, big) * m * al * 2.6 * sp * ${DT.toFixed(6)} * 6.0;
               foam += mix(1.0, 0.62, big) * sp * 0.012 * exp(-ac * ac * 3.0) * exp(-pow(al + 1.0, 2.0) * 6.0) + mix(1.0, 0.8, big) * sp * 0.008 * exp(-pow(abs(ac) - 0.9, 2.0) * 9.0) * exp(-pow(al - 0.5, 2.0) * 3.0);
             }
           }

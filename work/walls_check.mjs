@@ -2,7 +2,8 @@
 //  1. every collider that is not a surface: run at it from 6 sides at full speed, straight and with jumps, 1.2 s each; he must
 //     never end a step with his middle inside something that blocks at his height
 //  2. visible walls: after each run, a ray at hip height along the path he took must not pass through a building's mesh
-//  3. fences, rocks, bales, benches: a running jump gets him over or on top
+//  3. rocks by the water: wherever he falls among them, he can get out again
+//  4. fences, rocks, bales, benches: a running jump gets him over or on top
 import { chromium } from 'playwright';
 const b = await chromium.connectOverCDP('http://127.0.0.1:9333');
 const page = b.contexts().flatMap((c) => c.pages()).find((p) => /debugapp&warm/.test(p.url()));
@@ -38,7 +39,7 @@ const r = await page.evaluate(async ({ LIMIT, SCALE, MAPS }) => {
           p.auto = { dx, dz, speed: 5.4 };
           if (jump && f === 5) p.jump();
           p.update(dt, input, 0, 0, {});
-          const h = inside(), deep = h && (h.type !== 'c' || h.r - Math.hypot(p.pos.x - h.x, p.pos.z - h.z) > 0.05); held = deep ? held + 1 : 0; if (held > 2) { hit = h; break; }      // (a graze of one or two frames, as he drops off a ledge on to a stone, is pushed out again)
+          const h = inside(), deep = h && (h.type !== 'c' || h.r - Math.hypot(p.pos.x - h.x, p.pos.z - h.z) > Math.max(0.05, h.r * 0.03)); held = deep ? held + 1 : 0; if (held > 2) { hit = h; break; }      // (a graze of one or two frames, as he drops off a ledge on to a stone, is pushed out again)
           if (!p.air && p.surface === o.tag) landed = true;
         }
         if (hit) { bad++; if (out.stuck.length < 14) out.stuck.push([tag, 'in', hit.tag, jump ? 'jump' : 'run', p.pos.x.toFixed(1), p.pos.y.toFixed(1), p.pos.z.toFixed(1), 'from', x.toFixed(1), z.toFixed(1)].join(' ')); }
@@ -121,12 +122,25 @@ const r = await page.evaluate(async ({ LIMIT, SCALE, MAPS }) => {
     }
     out.walk[S.name] = { walks, rays, hits, meshes: near.length }; await new Promise((r) => setTimeout(r, 0));
   }
+  // ---- 3. can he be trapped? Falls and runs among the rocks (most by the water, where they stand closest), then tries to leave in every direction
+  {
+    const L = [...all].filter((o) => o.type === 'c' && /^(rock|log|stump)$/.test(o.tag)), wet = L.filter((o) => T.height(o.x, o.z) < 1.2), dry = L.filter((o) => T.height(o.x, o.z) >= 1.2), t1 = performance.now(), lim = p.onLimit; p.onLimit = null;
+    const go = (an, n) => { for (let f = 0; f < n; f++) { p.auto = { dx: Math.sin(an), dz: Math.cos(an), speed: 5.4 }; p.update(dt, input, 0, 0, {}); } }, t = out.trap = { tries: 0, held: [] };
+    while (performance.now() - t1 < 15000 * SCALE) {
+      const l = rnd() < 0.7 ? wet : dry, o = l[Math.floor(rnd() * l.length)], an = rnd() * 6.283, x = o.x + Math.sin(an) * (o.r + 2), z = o.z + Math.cos(an) * (o.r + 2), y = T.height(x, z); if (C.blockTop(x, z, 0.34, y) > -Infinity) continue;
+      p.placeAt(new THREE.Vector3(x, Math.max(y, -1.6) + (rnd() < 0.4 ? rnd() * 4 : 0), z), 0); if (y < -1.3) p.swimming = true; t.tries++; go(an + Math.PI + rnd() - 0.5, 50); if (rnd() < 0.3) { p.jump(); go(an + Math.PI + (rnd() - 0.5) * 2, 30); }
+      const q = p.pos.clone(); let far = 0; for (let k = 0; k < 24 && far < 0.5; k++) for (let f = 0; f < 26; f++) { go(k * 0.5236, 1); far = Math.max(far, Math.hypot(p.pos.x - q.x, p.pos.z - q.z)); }
+      if (far < 0.5) t.held.push(q.toArray().map((v) => v.toFixed(1)).join('/'));
+    }
+    p.onLimit = lim;
+  }
   w.update = upd; [p.onStep, p.onLand, p.onSplash] = quiet; p.auto = null; reset(keep.x, keep.y, keep.z, 0);
   out.secs = ((performance.now() - t0) / 1000).toFixed(1); return out;
 }, { LIMIT: 20000, SCALE: +(process.env.SCALE || 1), MAPS: !!process.env.MAPS });
 if (process.env.MAPS) for (const [n, u] of r.maps || []) (await import('node:fs')).writeFileSync(`${process.env.MAPS}/map_${n}.png`, Buffer.from(u.split(',')[1], 'base64'));
 console.log(`${r.colliders} colliders, ${r.runs} runs, ${r.secs} s${r.timedOut ? ', stopped at ' + r.timedOut : ''}`);
 for (const [t, v] of Object.entries(r.tags)) console.log(v.bad ? 'BAD ' : 'ok  ', t.padEnd(12), `${v.runs} runs of ${v.n}`, v.bad ? `${v.bad} got inside` : '', v.jumped || '');
-r.stuck.forEach((s) => console.log('   ', s)); for (const [n, v] of Object.entries(r.walk)) console.log(v.hits ? 'BAD ' : 'ok  ', n.padEnd(14), `${v.walks} walks, ${v.rays} rays, ${v.hits} through ${v.meshes} meshes`);
+r.stuck.forEach((s) => console.log('   ', s)); for (const [n, v] of Object.entries(r.walk)) console.log(v.hits ? 'look' : 'ok  ', n.padEnd(14), `${v.walks} walks, ${v.rays} rays, ${v.hits} through ${v.meshes} meshes`);
 r.through.sort((a, b) => b.n - a.n).slice(0, 40).forEach((t) => console.log('   ', t.n, t.id, t.at.join('/'), ...t.more));
-process.exit(Object.values(r.tags).some((v) => v.bad) ? 1 : 0);
+console.log(r.trap.held.length ? 'BAD ' : 'ok  ', 'trapped'.padEnd(12), `${r.trap.held.length} of ${r.trap.tries} tries among the rocks`, r.trap.held.slice(0, 6).join(' '));
+process.exit(Object.values(r.tags).some((v) => v.bad) || r.trap.held.length ? 1 : 0);

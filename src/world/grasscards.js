@@ -102,7 +102,7 @@ const FRAG = /* glsl */`
     col = mix(col, vec3(dot(col, vec3(0.33))), 0.1);
     col *= (0.86 + 0.28 * vGust) * 0.8;
     col *= mix(vec3(1.0), vec3(0.5, 0.56, 0.55), smoothstep(0.1, 0.7, vCanopy));
-    col = mix(col, vec3(0.40, 0.31, 0.19) * (0.55 + 0.6 * fract(vVar * 9.7)) * detail * (0.55 + 0.5 * t), smoothstep(0.15, 0.7, uSnow)); col = mix(col, vec3(0.60, 0.63, 0.68) * (0.7 + 0.3 * detail), smoothstep(0.3, 0.9, uSnow) * (0.22 + 0.6 * smoothstep(0.05, 0.8, t)));      // hoar frost
+    col = mix(col, vec3(0.56, 0.39, 0.20) * (0.6 + 0.6 * fract(vVar * 9.7)) * detail * (0.55 + 0.5 * t), smoothstep(0.15, 0.7, uSnow)); col = mix(col, vec3(0.64, 0.63, 0.62) * (0.7 + 0.3 * detail), smoothstep(0.3, 0.9, uSnow) * (0.10 + 0.34 * smoothstep(0.05, 0.8, t)));      // hoar frost
     vec3 N = normalize(gl_FrontFacing ? vN : -vN);
     float ao = 0.3 + 0.7 * smoothstep(0.0, 0.7, t);
     vec3 lit = foliageLight(col, N, vWP, t, 0.35, uSunDir, uSunCol, uAmb * 0.95, ao);

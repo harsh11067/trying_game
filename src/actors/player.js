@@ -181,7 +181,7 @@ export class Player {
 
   update(dt, input, camYaw, time, ctx) {
     const w = this.w, rig = this.rig; this.camYaw = camYaw;
-    if (this.locked) { this.air = this.windup = null; this.vy = 0; }
+    if (this.locked) { this.air = this.windup = null; this.vy = 0; } else this.under = false;      // (under = gliding down in a dive, which holds him locked; cut short, it ends)
     if (!this.locked) {
       let ix = 0, iz = 0;
       if (input.down('w') || input.down('arrowup')) iz -= 1;
@@ -254,7 +254,7 @@ export class Player {
       }
     }
     w.air = this.air;
-    w.root.position.copy(this.pos);
+    w.root.position.copy(this.pos); if (this.slip && this.slip.lengthSq() > 1e-4) { this.slip.multiplyScalar(Math.exp(-5 * dt)); w.root.position.add(this.slip); }      // (freed from a cleft, he is seen to slide out of it)
     w.root.rotation.y = this.yaw;
     w.update(dt, time, ctx);
   }
@@ -263,12 +263,14 @@ export class Player {
   // skipped, sliding along whatever is in the way
   _move(dx, dz) {
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.12)), np = this._np || (this._np = new THREE.Vector3()), step = this.air ? 0.04 : 0.3;
+    // afloat he lies along the surface: what stays well under it is no hindrance (his soles, upright, would be 1.3 m down)
+    const feet = this.swimming && !this.under ? Math.max(this.pos.y, (this.lake.surfaceY?.(this.pos.x, this.pos.z) ?? WATER_LEVEL) - 0.7) : this.pos.y;
     for (let i = 0; i < n; i++) {
       const x0 = this.pos.x, z0 = this.pos.z;
       np.set(x0 + dx / n, this.pos.y, z0 + dz / n);
-      this.colliders.resolve(np, 0.32, this.pos.y, step); this.herd?.resolve(np, 0.28, this.pos.y);
+      this.colliders.resolve(np, 0.32, feet, step); this.herd?.resolve(np, 0.28, this.pos.y);
       // still inside something after that (a corner tighter than he is): stay where he was, if that was clear
-      const C = this.colliders, y = this.pos.y;
+      const C = this.colliders, y = feet;
       if ((C.blockTop(np.x, np.z, 0.27, y, step) > -Infinity && C.blockTop(x0, z0, 0.27, y, step) === -Infinity)
         || (C.blockTop(np.x, np.z, 0.04, y, step) > -Infinity && C.blockTop(x0, z0, 0.04, y, step) === -Infinity)) np.set(x0, this.pos.y, z0);
       if (!this.air && !this.walkable(np.x, np.z)) {
@@ -282,6 +284,29 @@ export class Player {
       // a low top underfoot lifts him as he goes
       if (!this.air && !this.swimming && n > 1) { const g = this._ground(0.55); if (g > this.pos.y && g - this.pos.y < 0.55) this.pos.y = g; }
     }
+    // trapped: he has pushed forward, back and to both sides, is still on the same spot, and every way out is blocked (a cleft between
+    // rocks he has dropped into). Then he works himself free. Leaning on a wall or a rail is not that: one try the other way and he is off
+    const at = this.stay || (this.stay = { x: 1e9, y: 0, z: 0, q: [0, 0, 0, 0] }), d = Math.hypot(dx, dz);
+    if (this.under || Math.abs(this.pos.y - at.y) > 1.5 || Math.hypot(this.pos.x - at.x, this.pos.z - at.z) > (this.swimming ? 1.15 : 0.6)) { at.x = this.pos.x; at.y = this.pos.y; at.z = this.pos.z; at.q.fill(0); }
+    else if (!this.air && d > 0.004 && (at.q[Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 0 : 1) : dz > 0 ? 2 : 3] += d) && at.q.every((v) => v > 0.22)) {
+      at.q.fill(0); let open = false; const C = this.colliders, p = this.pos;
+      for (let a = 0; a < 12 && !open; a++) { const sx = Math.sin(a * 0.5236), cz = Math.cos(a * 0.5236); open = [0.2, 0.4, 0.6, 0.8].every((d) => C.blockTop(p.x + sx * d, p.z + cz * d, 0.3, feet, step) === -Infinity && this.walkable(p.x + sx * d, p.z + cz * d)); }
+      if (!open) this._workFree(feet, step);
+    }
+  }
+  // the nearest spot, at about his own height, that is clear and has a clear way on from it
+  _workFree(feet, step) {
+    const C = this.colliders, p = this.pos, hereH = this.swimming ? 0 : p.y, clear = (x, z, r, rise = 1.3) => {
+      const g = Math.max(this.terrain.height(x, z), C.surfaceHeight(x, z, hereH + 0.6, 0.3).y), afloat = WATER_LEVEL - g > 1.0, y = afloat ? WATER_LEVEL - 0.7 : g;
+      return !playLimit(x, z) && (afloat || this.walkable(x, z)) && Math.abs((afloat ? 0 : g) - hereH) < rise && C.blockTop(x, z, r, y, step) === -Infinity ? { x, z, y: afloat ? p.y : g } : null;
+    };
+    // back in the same hole: this time further off
+    const L = this.hole || (this.hole = { x: 1e9, z: 0, n: 0 }); L.n = Math.hypot(p.x - L.x, p.z - L.z) < 3 ? Math.min(5, L.n + 1) : 0; L.x = p.x; L.z = p.z;
+    for (let d = 0.15 + L.n * 1.5; d < 16; d += d < 6 ? 0.15 : 0.5) for (let a = 0, m = Math.ceil(d * 12) + 6; a < m; a++) {
+      const an = a / m * 6.2832 + this.yaw, q = clear(p.x + Math.sin(an) * d, p.z + Math.cos(an) * d, 0.34, 1.3 + d * 0.15); if (!q) continue;
+      for (let b = 0; b < 10; b++) { let ok = true; for (let s = 0.35; s < 2 && ok; s += 0.35) ok = !!clear(q.x + Math.sin(b * 0.628) * s, q.z + Math.cos(b * 0.628) * s, 0.33, 2 + d * 0.15); if (ok) { this.freed = (this.freed || 0) + 1; const s = this.slip || (this.slip = new THREE.Vector3()); s.copy(p); p.set(q.x, Math.max(p.y, q.y), q.z); s.sub(p); this.slipped = s.length(); return true; } }
+    }
+    return false;
   }
   _clearOf() {
     const sp = this.vel.length(), fx = sp > 0.3 ? this.vel.x / sp : Math.sin(this.yaw), fz = sp > 0.3 ? this.vel.y / sp : Math.cos(this.yaw), p = this.pos, C = this.colliders;
@@ -395,5 +420,5 @@ export class Player {
   moveBy(dx, dz) { this._move(dx, dz); const g = this._ground(0.55); if (Math.abs(g - this.pos.y) < 0.6) this.pos.y = g; }
 
   // teleport-free scripted placement used by activities
-  placeAt(p, yaw) { this.air = this.windup = null; this.vy = 0; this.pos.copy(p); this.yaw = yaw; this.vel.set(0, 0); }
+  placeAt(p, yaw) { this.slip?.set(0, 0, 0); this.swimming = this.under = false; this.swimW = 0; this.air = this.windup = null; this.vy = 0; this.pos.copy(p); this.yaw = yaw; this.vel.set(0, 0); }
 }

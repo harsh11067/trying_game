@@ -162,6 +162,15 @@ export class Grass {
         uniform float uSnow; uniform vec4 uRing; uniform vec3 uCamFwd;
         void main(){
           vec2 base = wrapPos(aOff.xy);
+          // deep winter: what still stands is last year's straw, in thin tufts here and there, a score of fine stalks leaning out from one root
+          float straw = step(0.8, uSnow), tuftH = 0.0; vec2 lean = vec2(0.0);
+          if (straw > 0.5) {
+            if (fract(aOff.z * 3.71 + aOff.w * 9.13) > 0.085) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+            vec2 cell = floor(base / 1.9), hh = fract(sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))) * 43758.5453);
+            float q = sqrt(aOff.w); lean = vec2(cos(aOff.z * 5.0), sin(aOff.z * 5.0)) * q;
+            base = (cell + 0.15 + 0.7 * hh) * 1.9 + lean * 0.045;
+            tuftH = (0.2 + 0.34 * fract(aOff.z * 5.3)) * (0.55 + 0.75 * hh.x) * step(fract(hh.x * 7.3 + hh.y * 3.1), 0.5 + 0.3 * snoise(cell * 0.11)) * smoothstep(0.8, 0.97, uSnow);
+          }
           // skip blades behind the camera before any texture or noise work
           vec2 toB = base - cameraPosition.xz;
           if (dot(toB, uCamFwd.xz) < -2.5) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
@@ -186,12 +195,13 @@ export class Grass {
           height *= mix(1.0, 0.38 + 0.12 * patchN, lawn) * mix(1.0, 1.35 + 0.9 * aOff.w * aOff.w, tall);
           // the open meadow is kept a little shorter so its flowers and broad-leaf plants show
           height *= 1.0 - 0.2 * (1.0 - lawn) * (1.0 - tall);
-          height *= mix(1.0, step(fract(aOff.z * 3.71 + aOff.w * 9.13), 0.045 * smoothstep(0.35, 0.75, patchN)) * (0.55 + 0.6 * fract(aOff.z * 5.3)), smoothstep(0.2, 0.85, uSnow));      // under deep snow only a few dry stalks stand out
+          height *= mix(1.0, step(fract(aOff.z * 3.71 + aOff.w * 9.13), 0.045 * smoothstep(0.35, 0.75, patchN)) * (0.55 + 0.6 * fract(aOff.z * 5.3)), smoothstep(0.2, 0.85, uSnow));
+          if (straw > 0.5) height = tuftH * keep;      // under deep snow only a few dry stalks stand out
           vec4 tk = trkAt(base); float trod = clamp(max(tk.r, tk.b * 1.15), 0.0, 1.0);
           vec3 p = position;
           float t = p.y;
           p.y *= height;
-          p.x *= (1.0 - 0.55 * uSnow) * (0.8 + aOff.w * 0.6) * mix(1.0, 0.75, lawn) * mix(1.0, 1.25, tall);
+          p.x *= (1.0 - 0.55 * uSnow) * (1.0 - 0.62 * straw) * (0.8 + aOff.w * 0.6) * mix(1.0, 0.75, lawn) * mix(1.0, 1.25, tall);
           // orient blade; a slightly curved cross-section gives each blade a rounded normal
           float a = aOff.z;
           mat2 rot = mat2(cos(a), -sin(a), sin(a), cos(a));
@@ -199,6 +209,7 @@ export class Grass {
           vec3 nL = normalize(vec3((uv.x - 0.5) * 1.2, 0.25 + t * 0.3, 1.0));
           nL.xz = rot * nL.xz;
           vN = nL;
+          p.xz += lean * t * t * height * 0.75;
           // wind: big gusts rolling over the meadow + flutter
           float gust = snoise(base * 0.035 - vec2(uTime * 0.35, uTime * 0.12)) * 0.5 + 0.5;
           float flutter = sin(uTime * 3.2 + aOff.z * 6.0 + base.x * 0.7) * 0.18;
@@ -255,7 +266,7 @@ export class Grass {
           col *= (0.85 + 0.3 * vShade) * 0.8;
           // under the canopy: little sky light reaches the tufts
           col *= mix(vec3(1.0), vec3(0.5, 0.56, 0.55), smoothstep(0.1, 0.7, vCanopy));
-          col = mix(col, vec3(0.40, 0.31, 0.19) * (0.55 + 0.7 * fract(vVar * 11.3)) * (0.5 + 0.6 * vT), smoothstep(0.15, 0.7, vSnow)); col = mix(col, vec3(0.60, 0.63, 0.68), smoothstep(0.3, 0.9, vSnow) * (0.15 + 0.6 * vT));     // winter: last year's straw
+          col = mix(col, vec3(0.56, 0.39, 0.20) * (0.6 + 0.7 * fract(vVar * 11.3)) * (0.5 + 0.6 * vT), smoothstep(0.15, 0.7, vSnow)); col = mix(col, vec3(0.60, 0.63, 0.68), smoothstep(0.3, 0.9, vSnow) * (0.15 + 0.6 * vT) * (1.0 - 0.6 * smoothstep(0.78, 0.95, vSnow)));     // winter: last year's straw
           vec3 N = normalize(gl_FrontFacing ? vN : -vN);
           N = normalize(mix(N, vec3(0.0, 1.0, 0.0), 0.35));
           float ao = 0.36 + 0.64 * smoothstep(0.0, 0.75, vT);
