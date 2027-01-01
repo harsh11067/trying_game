@@ -89,7 +89,7 @@ export class FallingBits {
       keep.push(p);
       const fade = Math.min(1, (p.life - p.age) / 1.5);
       this.e.set(p.rx, p.ry, p.rz); this.q.setFromEuler(this.e);
-      const s = p.size * fade * (p.snow ? 0.6 : 1);
+      const near = Math.hypot(p.x - camPos.x, p.y - camPos.y, p.z - camPos.z), s = p.size * fade * (p.snow ? 0.6 : 1) * Math.min(1, Math.max(0, (near - 0.55) / 0.9));      // one right at the lens is a grey plate, not a petal
       this.s.set(s, s, s);
       this.m4.compose(new THREE.Vector3(p.x, p.y, p.z), this.q, this.s);
       this.mesh.setMatrixAt(n, this.m4);
@@ -107,12 +107,13 @@ export class FallingBits {
 // ---------------------------------------------------------------- rain (GPU)
 export class Rain {
   constructor(scene) {
-    const N = 9000, R = 34;
+    const N = 14000, R = 34;
     const geo = new THREE.InstancedBufferGeometry();
     const base = new THREE.PlaneGeometry(0.012, 0.6);
     geo.index = base.index; geo.attributes.position = base.attributes.position; geo.attributes.uv = base.attributes.uv;
     const rnd = mulberry32(5);
     const a = new Float32Array(N * 4);
+    // (rain uses the first nine thousand; snow falls slowly and is seen one by one, so it gets them all, in a tighter room)
     for (let i = 0; i < N; i++) { a[i * 4] = (rnd() - 0.5) * R * 2; a[i * 4 + 1] = rnd() * 30; a[i * 4 + 2] = (rnd() - 0.5) * R * 2; a[i * 4 + 3] = rnd(); }
     geo.setAttribute('aP', new THREE.InstancedBufferAttribute(a, 4));
     geo.instanceCount = N;
@@ -123,18 +124,18 @@ export class Rain {
       vertexShader: /* glsl */`
         attribute vec4 aP; uniform float uTime, uR, uAmt, uSnow, uWind; uniform vec3 uCam; uniform vec4 uShelterA, uShelterB; varying float vA; varying vec2 vUv;
         void main(){
-          float speed = mix(14.0, 1.6, uSnow);
-          float y = mod(aP.y - uTime * speed * (0.8 + aP.w * 0.4), 30.0);
+          float speed = mix(14.0, 1.25, uSnow), Rr = uR * mix(1.0, 0.68, uSnow), Hh = mix(30.0, 17.0, uSnow);
+          float y = mod(aP.y - uTime * speed * (0.75 + aP.w * 0.5), Hh);
           vec3 c = uCam;
-          vec2 xz = c.xz + mod(aP.xz - c.xz + uR, uR * 2.0) - uR;
-          xz.x += sin(uTime * 0.7 + aP.w * 30.0) * uSnow * 0.6 + uWind * (30.0 - y) * 0.03;
-          vec3 wp = vec3(xz.x, c.y - 10.0 + y, xz.y);
+          vec2 xz = c.xz + mod(aP.xz + uSnow * vec2(uWind * 0.9, uWind * 0.35) * uTime - c.xz + Rr, Rr * 2.0) - Rr;
+          xz += uSnow * vec2(sin(uTime * 0.7 + aP.w * 90.0), cos(uTime * 0.53 + aP.w * 131.0)) * (0.2 + 0.4 * fract(aP.w * 17.0)); xz.x += (1.0 - uSnow) * uWind * (30.0 - y) * 0.03;
+          vec3 wp = vec3(xz.x, c.y - mix(10.0, 6.5, uSnow) + y, xz.y);
           // billboard around Y toward camera
           vec3 toCam = normalize(vec3(cameraPosition.x - wp.x, 0.0, cameraPosition.z - wp.z));
           vec3 right = normalize(cross(vec3(0.0,1.0,0.0), toCam));
-          vec2 sz = mix(vec2(1.0, 1.0), vec2(4.5, 0.06), uSnow);
-          wp += right * position.x * sz.x + vec3(0.0, position.y * sz.y, 0.0) + vec3(uWind * 0.3 * position.y, 0.0, 0.0);
-          vA = step(aP.w, uAmt) * smoothstep(uR, uR * 0.4, distance(xz, c.xz));
+          float far = distance(wp, cameraPosition), fl = max(0.026 + 0.034 * fract(aP.w * 41.0), far * 0.0036); vec2 sz = mix(vec2(1.0, 1.0), vec2(fl / 0.012, fl / 0.6), uSnow);      // a flake never gets smaller than the eye can follow
+          wp += right * position.x * sz.x + vec3(0.0, position.y * sz.y, 0.0) + vec3((1.0 - uSnow) * uWind * 0.3 * position.y, 0.0, 0.0);
+          vA = step(aP.w, mix(uAmt * 0.64, 0.25 + 0.75 * uAmt, uSnow)) * step(0.001, uAmt) * smoothstep(Rr, Rr * 0.5, distance(xz, c.xz)) * mix(1.0, smoothstep(0.35, 1.2, far) * smoothstep(0.0, 0.12, uAmt), uSnow);
           // no rain under the treehouse roof (a box turned to the house: centre/cos/sin, half sizes, floor/ridge)
           vec2 sd = wp.xz - uShelterA.xy;
           vec2 sl = vec2(sd.x * uShelterA.z - sd.y * uShelterA.w, sd.x * uShelterA.w + sd.y * uShelterA.z);
@@ -145,8 +146,8 @@ export class Rain {
       fragmentShader: /* glsl */`
         uniform vec3 uCol; uniform float uSnow; varying float vA; varying vec2 vUv;
         void main(){
-          float d = mix(1.0, 1.0 - length(vUv - 0.5) * 2.0, uSnow);
-          float a = vA * mix(0.28, 0.85, uSnow) * clamp(d, 0.0, 1.0);
+          float d = mix(1.0, smoothstep(1.0, 0.25, length(vUv - 0.5) * 2.0), uSnow);
+          float a = vA * mix(0.28, 0.9, uSnow) * clamp(d, 0.0, 1.0);
           if (a < 0.01) discard;
           gl_FragColor = vec4(uCol, a);
         }`,

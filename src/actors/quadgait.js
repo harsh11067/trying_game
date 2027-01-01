@@ -186,7 +186,7 @@ export class QuadGait {
     const R = this.rig, H = this.holder;
     dt = Math.min(dt, 0.1);
     this.time += dt;
-    const v = Math.max(0, o.speed);
+    const back = o.speed < 0 ? -1 : 1, v = Math.abs(o.speed);      // (stepping back: the same feet, landing behind)
     H.updateMatrixWorld(true);
     H.getWorldQuaternion(_hq);
     this.fw.set(0, 0, 1).applyQuaternion(_hq);
@@ -285,7 +285,7 @@ export class QuadGait {
       for (const L of this.legs) if (L.err > this.legLen * 0.16 && (!worst || L.err > worst.err)) worst = L;
       if (worst) this.lift(worst, 0.45);
     }
-    for (const L of this.legs) this.leg(L, dt, o, stride, v);
+    for (const L of this.legs) this.leg(L, dt, o, stride * back, v * back);
   }
 
   lift(L, dur) {

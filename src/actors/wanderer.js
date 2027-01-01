@@ -408,7 +408,7 @@ export class Wanderer {
       }
       // ---- torso: counter-rotates the pelvis, leans, breathes
       const bow = this.crouchA * 0.75 + this.airW * (0.10 + 0.22 * (this.airPose?.tuck || 0) * Math.sin(Math.PI * (this.airPose?.k || 0)));
-      this.rot(this.spine, lean + bow, -pelvisYaw * 0.5, -bodyRotZ * 0.4, dt, 14);
+      this.rot(this.spine, lean + bow + (this.bend || 0) * 0.75, -pelvisYaw * 0.5, -bodyRotZ * 0.4, dt, 14);
       this.rot(this.chest, -0.02 + breathe * 0.025 * (1 - amp * 0.5) + (fo?.chest || 0) * (fo?.k || 0), -pelvisYaw * 0.9, 0, dt, 8);
       this.chest.scale.set(1 + breathe * 0.012, 1, 1 + breathe * 0.02);
       // ---- idle life: weight shifts and glances
@@ -420,11 +420,16 @@ export class Wanderer {
       } else { this.lookYaw = damp(this.lookYaw, THREE.MathUtils.clamp(this.turn * 0.25, -0.4, 0.4), 4, dt); this.weight = damp(this.weight, 0, 4, dt); }
       // the head steadies itself against the body's sway and looks where we're turning
       const f = this.fidget, fk = f?.k || 0;
-      const headP = -0.05 + (ctx.lookUp || 0) + (f?.name === 'sky' ? -0.55 * fk : 0) + (f?.name === 'hat' ? 0.12 * fk : 0) + (f?.name === 'beard' ? 0.12 * fk : 0) - lean * 0.5;
+      const headP = -0.05 + (ctx.lookUp || 0) + (f?.name === 'sky' ? -0.34 * fk : 0) + (this.bend || 0) * 0.3 + (f?.name === 'hat' ? 0.12 * fk : 0) + (f?.name === 'beard' ? 0.12 * fk : 0) - lean * 0.5;
       const headY = this.lookYaw * 0.6 + pelvisYaw * 0.4 + (f?.name === 'back' ? 0.7 * fk * f.dir : 0);
       this.rot(this.neck, -lean * 0.3, this.lookYaw * 0.4 + (f?.name === 'back' ? 0.4 * fk * f.dir : 0), 0, dt, 6);
       this.rot(this.head, headP, headY, bodyRotZ * 0.5, dt, 6);
     } else if (this.mode === 'row') { bodyY = this.rowing(dt, time, breathe);
+    } else if (this.mode === 'ride') {      // astride: the thighs down and out round the barrel, heels low, the back upright and giving with every stride
+      const k = this.rideK || 0, g = this.rideG || 0, c = Math.sin(this.rideP || 0);
+      for (const l of L) { this.rot(l.hip, -0.92 - 0.1 * g, 0, l.s * 0.56, dt, 7); this.rot(l.knee, 0.98 + 0.22 * g + 0.05 * c * k, 0, 0, dt, 9); this.rot(l.ankle, -0.28, 0, 0, dt, 7); l.skirt.rotation.x = -0.55; }
+      this.rot(this.hips, 0.06 * c * k, 0, 0, dt, 14); for (const a of A) { this.rot(a.sh, -0.45, 0, a.s * 0.16, dt, 7); this.rot(a.elbow, -0.95, 0, 0, dt, 7); this.rot(a.hand, 0.1, 0, 0, dt, 7); }
+      this.rot(this.spine, 0.03 + 0.14 * g - 0.05 * c * k, 0, 0, dt, 12); this.rot(this.chest, -0.03 + 0.07 * g + 0.04 * c * k + breathe * 0.02, 0, 0, dt, 12); this.rot(this.neck, 0.02 - 0.09 * g, (this.rideY || 0) * 0.4, 0, dt, 5); this.rot(this.head, -0.06 * g - 0.03 * c * k, (this.rideY || 0) * 0.5, 0, dt, 5); bodyY = -0.5;
     } else if (this.mode === 'sit' || this.mode === 'dangle') {
       const dangle = this.mode === 'dangle';
       for (const l of L) {
@@ -612,6 +617,7 @@ export class Wanderer {
   // and a blend weight k; the caller mixes them with the standing pose so nothing fights.
   updateFidget(dt) {
     this.fidgetT -= dt;
+    if (this.bend || this.busy) { this.fidget = null; this.fidgetT = 4; }
     if (!this.fidget && this.fidgetT <= 0) {
       const opts = ['hat', 'sky', 'stretch', 'back', 'beard', 'sky', 'back'];
       if (this.season.cold > 0.5) opts.push('warm', 'warm', 'warm');

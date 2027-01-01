@@ -22,7 +22,7 @@ export class Village {
       const box = (x, z, hx, hz, tag, top, from = -2) => { const p = P(x, 0, z); return colliders.addBox(p.x, p.z, hx, hz, c.yaw, tag, y + from, y + top); }, round = (x, z, r, tag, top) => { const p = P(x, 0, z); return colliders.addCircle(p.x, p.z, r, tag, y - 2, y + top); };
       if (farm) {
         box(0, 0, 3.08, 2.08, 'cabin', 4.9); box(1.05, 2.5, 1.98, 0.42, 'veranda', 0.47); box(-3.3, -1.0, 0.2, 0.9, 'woodpile', 1.12); round(3.34, 2.36, 0.29, 'barrel', 2); round(-1.22, 2.42, 0.23, 'bucket', 0.34); round(-2.9, 2.38, 0.24, 'bucket', 0.4); box(-3.68, 0.84, 0.3, 0.26, 'ladder', 2.9);
-        this.seats.push({ seat: P(0.35, 0.47, 2.76), facing: c.yaw, approach: P(0.35, 0.1, 3.35), shot: { pos: P(-2.6, 1.75, 6.3), look: P(0.9, 1.0, 2.2), fov: 50 }, veranda: i });
+        this.seats.push({ seat: P(0.35, 0.47, 2.58), facing: c.yaw, approach: P(0.35, 0.1, 3.35), shot: { pos: P(-2.6, 1.75, 6.3), look: P(0.9, 1.0, 2.2), fov: 50 }, veranda: i });
       } else {
         box(0, 0, 2.43, 1.78, 'cabin', 3.6); box(0.95, 2.09, 0.92, 0.15, 'bench', 0.43); box(2.58, -0.2, 0.2, 1.4, 'woodpile', 0.95); round(3.35, 2.2, 0.2, 'stump', 0.42); box(-2.65, -1.05, 0.2, 0.55, 'sheaves', 1.1);
         this.seats.push({ seat: P(0.75, 0.43, 2.1), facing: c.yaw, approach: P(0.75, 0.05, 2.75), shot: { pos: P(-1.9, 1.7, 5.4), look: P(0.9, 1.0, 1.7), fov: 50 } });

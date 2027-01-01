@@ -23,7 +23,7 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
     addEventListener('blur', () => this.keys.clear());
     this.mouseDown = false; this.clicked = false; this.downAt = 0; this.dragDist = 0;
-    canvas.addEventListener('mousedown', (e) => { this.dragging = true; this.mouseDown = true; this.downAt = performance.now(); this.dragDist = 0; canvas.focus(); });
+    canvas.addEventListener('mousedown', (e) => { this.dragging = true; this.mouseDown = true; this.downAt = performance.now(); this.dragDist = 0; this.mx = e.clientX; this.my = e.clientY; canvas.focus(); });
     addEventListener('mouseup', () => {
       if (this.mouseDown && this.dragDist < 6 && performance.now() - this.downAt < 350) this.clicked = true;
       this.dragging = false; this.mouseDown = false;
@@ -85,7 +85,7 @@ export class CameraRig {
     this.distTarget = clamp(this.distTarget + input.wheel * 0.8, 2.2, 16);
     this.dist = damp(this.dist, this.distTarget, 6, dt);
     // drift behind the walker when the mouse is idle
-    if (moving && performance.now() - input.lastMouse > 1800 && !this.shot) {
+    if (moving && performance.now() - input.lastMouse > 1800 && !this.shot && !this.still) {
       this.yaw = dampAngle(this.yaw, facing + Math.PI, 0.9, dt);
     }
     this.target.x = damp(this.target.x, focus.x, 12, dt);
@@ -191,12 +191,13 @@ export class Player {
       const len = Math.hypot(ix, iz);
       const running = input.down('shift');
       let tx = 0, tz = 0;
-      if (len > 0) {
+      this.wish = null; if (len > 0) {
         ix /= len; iz /= len;
         // camera-relative
         const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
         const rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
         const dx = fx * -iz + rx * ix, dz = fz * -iz + rz * ix;
+        (this.wish = this._wish ||= { x: 0, z: 0 }).x = dx; this.wish.z = dz;
         const speed = this.swimming ? (running ? 1.7 : 1.15) : (running ? 5.4 : 1.75) * (this.inWater ? 0.55 : 1);
         tx = dx * speed; tz = dz * speed;
         const to = Math.atan2(dx, dz), by = Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw)), v = this.vel.length();

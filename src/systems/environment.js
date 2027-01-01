@@ -14,7 +14,7 @@ const NIGHT = { zen: C('#0b1230').multiplyScalar(1.3), hor: C('#26345e'), amb: C
 export const SEASON_COLORS = [
   { grassA: C('#38491f'), grassB: C('#84944a'), ground: C('#59653a'), leaf: C('#f2cbd4'), leaf2: C('#fbecec'), fruitTree: C('#f3d2d9'), pine: C('#2a3c28'), petal: C('#fbd0da') },
   { grassA: C('#37441e'), grassB: C('#878b45'), ground: C('#565c33'), leaf: C('#46602b'), leaf2: C('#7c9447'), fruitTree: C('#50713a'), pine: C('#263824'), petal: C('#aebc78') },
-  { grassA: C('#5a4f2a'), grassB: C('#b0925a'), ground: C('#6e5e3a'), leaf: C('#b4602a'), leaf2: C('#d9a04a'), fruitTree: C('#b8793a'), pine: C('#2f3b27'), petal: C('#c9813f') },
+  { grassA: C('#5a4f2a'), grassB: C('#b0925a'), ground: C('#6e5e3a'), leaf: C('#d4672a'), leaf2: C('#f6bb55'), fruitTree: C('#b8793a'), pine: C('#2f3b27'), petal: C('#c9813f') },
   { grassA: C('#5b5745'), grassB: C('#a99d82'), ground: C('#7d7868'), leaf: C('#e8eef2'), leaf2: C('#ffffff'), fruitTree: C('#e6ecef'), pine: C('#2b362c'), petal: C('#ffffff') },
 ];
 

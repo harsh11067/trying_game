@@ -18,7 +18,7 @@ const WALK_OPEN = 0.028, UP = new V(0, 1, 0);               // metres each foot 
 const sstep = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 
 // how each clip is used — names are set by work/build_motions.mjs
-const ANKLE = 0.115;      // his ankle above the sole of the boot
+const HEEL = 0.11, ANKLE = 0.115;      // his ankle above the sole of the boot
 export const CLIP_META = {
   run: { loop: true, inPlace: true }, walk: { loop: true, inPlace: true },
   turnBack: { rootTurn: true },      // about-turn on the move: 180° to his right, travel and turn taken out and given to the player
@@ -98,6 +98,8 @@ export class CharacterRig {
           // scraps of it showed behind the jaw. Hair is not metal either: it shone like tin)
           if (/moustache|beard|hair/i.test(m.name)) { shave(o.geometry); m.alphaTest = 0.35; m.transparent = false; m.depthWrite = true; m.side = THREE.DoubleSide; m.alphaToCoverage = true; m.metalness = 0; m.metalnessMap = null; m.roughness = 0.62; m.specularIntensity = 0.45; }
           if (/yeux/i.test(m.name)) { m.roughness = 0.12; m.color.setRGB(0.66, 0.62, 0.6); }      // (an eye is wet, and lies in the shade of its lid)
+          // one shine for everything is how it was exported, and it made a wool coat look like oilcloth in the sun
+          if (/vestes/i.test(m.name)) m.roughness = 0.9; else if (/haut/i.test(m.name)) m.roughness = 0.8; else if (/t.te/i.test(m.name)) m.roughness = 0.6; else if (/cuir/i.test(m.name)) m.roughness = 0.62;
           if (m.metalnessMap || m.metalness > 0.5) m.metalness = Math.min(m.metalness, 0.25);
           m.envMapIntensity = 1; o.geometry.computeBoundingBox(); const bs = o.geometry.boundingBox.getSize(new THREE.Vector3()); heroMaterial(m, 1.83 / Math.max(bs.x, bs.y, bs.z));
         }
@@ -279,6 +281,7 @@ export class CharacterRig {
       this.model.updateMatrixWorld(true);
       // leaning on a back that stands straighter than the one the pose was made against: the trunk comes up to it from the waist
       if (this.upright && this.meta.anchor === true) { const sp = this._spine ||= this.hips.children.find((o) => o.isBone && /spine/i.test(o.name)); if (sp) { const q = this._uq ||= new Q(), pw = this._up ||= new Q(), bw = this._ub ||= new Q(); q.setFromAxisAngle((this._ux ||= new V()).set(1, 0, 0).applyQuaternion(this.model.quaternion), this.upright * k); this.rt._wq(sp.parent, pw); this.rt._wq(sp, bw); sp.quaternion.copy(pw.invert().multiply(q.multiply(bw))); sp.updateWorldMatrix(false, true); } }
+      if (this.sole != null && this.meta.anchor === true) this._letDown(k);
       if (this.runK > 0.001 && this.action?._auto) this._openLegs(0.085 * k * this.runK);
     }
     this._bearing(dt, haveClip ? sstep(this.wgt) : 0);
@@ -288,6 +291,13 @@ export class CharacterRig {
     this._holders();
   }
 
+  // leaned back with his legs crossed on a seat of any height: both thighs come down together, as they lie, until the lower heel is on the floor
+  _letDown(k) {
+    const b = this.rt.bones, a = this._la ||= new V(), h = this._lh ||= new V(), x = this._lx ||= new V(), q = this._lq ||= new Q(), pw = this._lp ||= new Q(), bw = this._lb ||= new Q(); let low = Infinity, run = 0.6;
+    for (const s of ['L', 'R']) { b['ankle' + s].getWorldPosition(a); b['hip' + s].getWorldPosition(h); if (a.y < low) { low = a.y; run = Math.max(0.35, Math.hypot(a.x - h.x, a.z - h.z)); } }
+    const by = Math.max(-0.1, Math.min(0.3, (low - HEEL - this.sole) / run)) * k; x.set(1, 0, 0).applyQuaternion(this.model.quaternion); q.setFromAxisAngle(x, by);
+    for (const s of ['L', 'R']) { const o = b['hip' + s]; this.rt._wq(o.parent, pw); this.rt._wq(o, bw); o.quaternion.copy(pw.invert().multiply((this._lt ||= new Q()).copy(q).multiply(bw))); o.updateWorldMatrix(false, true); }
+  }
   // feet where they are wanted: plant = { L: {p: the ground under the ankle, yaw, pitch, w: 0..1}, R: … }. The leg bends to it, the sole
   // lies flat on it; whatever the body does meanwhile, that foot does not move. unplant(t) lets go of them over t seconds
   _plant(dt) {

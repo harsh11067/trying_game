@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { damp, dampAngle, clamp } from '../core/noise.js';
 import { WATER_LEVEL, BLOSSOM_TREES } from '../world/layout.js';
 import { FRUIT_KINDS } from '../world/orchard.js';
-import { sit, ladder, tower } from './settle.js';
+import { sit, ladder, tower, stepOn } from './settle.js';
+import { ride } from './ride.js';
 import { swing } from './swing.js';
 import { telescope } from './glass.js';
 
@@ -60,7 +61,7 @@ export class Activities {
     this.prompt = null;       // current interaction candidate
     this.journal = { fish: [], peaches: 0, birds: 0, days: 1, best: null, sunsets: 0, lanterns: 0, summits: 0 };
     this.ui = {
-      prompt: document.getElementById('prompt'), promptText: document.getElementById('prompt-text'),
+      prompt: document.getElementById('prompt'), promptText: document.getElementById('prompt-text'), promptAlt: document.getElementById('prompt-alt'), promptAltText: document.getElementById('prompt-alt-text'),
       toast: document.getElementById('toast'), journal: document.getElementById('journal'), fade: document.getElementById('fade'),
     };
     this.toastT = 0;
@@ -88,7 +89,8 @@ export class Activities {
   toast(msg, sec = 3.5) {
     const t = this.ui.toast; t.textContent = msg; t.classList.add('show'); this.toastT = sec;
   }
-  showPrompt(text) {
+  showPrompt(text, alt) {
+    if (this.ui.promptAlt) { const a = text && alt ? alt : ''; if (this.altShown !== a) { this.altShown = a; this.ui.promptAlt.hidden = !a; if (a) this.ui.promptAltText.textContent = a; } }
     if (!text) { this.ui.prompt.classList.remove('show'); return; }
     this.ui.promptText.textContent = text; this.ui.prompt.classList.add('show');
   }
@@ -115,15 +117,15 @@ export class Activities {
     if (near(treehouse.branchApproach, 1.8)) out.push({ text: 'Sit on the branch', d: 0, go: () => this.sit({ seat: treehouse.branchSeat, facing: treehouse.branchFacing, from: treehouse.branchApproach, perches: treehouse.perches, mode: 'dangle', shot: treehouse.branchShot }) });
     { const Q = treehouse.spots, O = treehouse.outside;
       if (O && near(Q.nestLadder.foot, 0.9, 0.8)) out.push({ text: 'Climb to the lookout', d: 0, go: () => ladder(this, Q.nestLadder, true, () => this.toast('Up among the branches, with a rail of woven withies round you.', 3.5)) });
-      if (O && near(Q.nest.from, 1.3, 0.7)) { out.push({ text: 'Climb down', d: 0.2, go: () => ladder(this, Q.nestLadder, false) }); out.push({ text: 'Sit in the lookout', d: 0, go: () => this.sit({ seat: Q.nest.seat, facing: Q.nest.facing, from: Q.nest.from, mode: 'sit', relax: true, recline: 0.2, shot: Q.nest.shot, label: 'high in the branches' }) }); }
+      if (O && near(Q.nest.from, 1.3, 0.7)) { out.push({ text: 'Climb down', d: this.satUp ? -0.1 : 0.2, go: () => ladder(this, Q.nestLadder, false) }); out.push({ text: 'Sit in the lookout', d: 0, go: () => { this.satUp = true; this.sit({ seat: Q.nest.seat, facing: Q.nest.facing, from: Q.nest.from, mode: 'sit', relax: true, recline: 0.2, shot: Q.nest.shot, label: 'high in the branches' }); } }); } else if (this.satUp && near(Q.nestLadder.foot, 3, 1)) this.satUp = false;
       if (O && !O.sw.ridden && near(Q.swing.at, 1.5, 1.4)) out.push({ text: 'Sit on the swing', d: 0, go: () => swing(this) });
       if (O && (near(Q.hoist, 1.1, 0.8) || near(Q.basketLow, 1.7, 2))) { const down = O.dropTo > 3; out.push({ text: down ? 'Haul the basket up' : 'Let the basket down', d: 0.1, go: () => this.hoist(down) }); }
     }
-    if (near(treehouse.benchSeat, 1.6)) out.push({ text: 'Rest on the bench', d: 0.1, go: () => this.sit({ seat: treehouse.benchSeat, facing: treehouse.yaw, from: p.clone(), mode: 'sit', relax: true, shot: treehouse.benchShot }) });
+    if (near(treehouse.benchSeat, 1.6)) out.push({ text: 'Rest on the bench', d: 0.1, go: () => this.sit({ seat: treehouse.benchSeat, back: 0.25, facing: treehouse.yaw, from: p.clone(), mode: 'sit', relax: true, shot: treehouse.benchShot }) });
     // at the treehouse door from the deck: step inside
     if (near(treehouse.doorPos, 1.4) && !treehouse.isInside(p)) out.push({ text: 'Go inside', d: 0.05, go: () => this.goHome() });
     { const M = this.app.treehouse.musicBox, Q = this.app.finds?.spots, F = this.app.finds, au = this.app.audio;
-      if (M && treehouse.isInside(p) && near(M.stand, 0.62, 0.6)) out.push({ text: au?.boxOn ? 'Shut the music box' : 'Wind the music box', d: -0.05, go: () => { const on = au?.musicBox(!au.boxOn); if (on) { for (let i = 0; i < 5; i++) setTimeout(() => au.fx('tick', { vol: 0.12, rate: 1.7 }), i * 90); this.toast('A small tune, a little worn, out of a box on the nightstand.', 4); } } });
+      if (M && treehouse.isInside(p) && near(M.stand, 0.62, 0.6)) out.push({ text: au?.boxOn ? 'Shut the music box' : 'Wind the music box', d: 0.16, go: () => { const on = au?.musicBox(!au.boxOn); if (on) { for (let i = 0; i < 5; i++) setTimeout(() => au.fx('tick', { vol: 0.12, rate: 1.7 }), i * 90); this.toast('A small tune, a little worn, out of a box on the nightstand.', 4); } } });
       if (Q?.sluice && near(Q.sluice.at, 1.3, 1.6)) out.push({ text: F.open ? 'Shut the sluice' : 'Open the sluice', d: 0.05, go: () => { const on = F.sluice(); this.app.player.yaw = Q.sluice.yaw; au?.fx('creak', { vol: 0.16, rate: 0.8 }); this.toast(on ? 'Water runs down the bamboo again; the wheel thinks about it, and turns.' : 'The flume runs dry. The wheel goes round once more, and stops.', 4); } });
       if (Q?.well && near(Q.well.at, 1.1, 1.2)) out.push({ text: 'Draw water', d: 0.05, go: () => this.draw(Q.well, F) }); }
     // inside the little house: the bed, the chair at the table, the armchair (nearest one wins)
@@ -154,8 +156,11 @@ export class Activities {
         const d = Math.hypot(a.pos.x - p.x, a.pos.z - p.z);
         if (d < bd) { bd = d; best = a; }
       }
-      if (best) out.push({ text: `Pet the ${best.sp}`, d: 0.05, go: () => this.pet(best) });
+      if (best) { out.push({ text: `Pet the ${best.sp}`, d: 0.05, go: () => this.pet(best) }); if (best.sp === 'horse') out.push({ text: 'Ride the horse', d: 0.04, go: () => ride(this, best) }); }
     }
+    // the basin in the horses' meadow; an arm held out for the blue macaw
+    const bs = this.app.finds?.spots.basin; if (bs && near(bs.at, 0.95, 1)) out.push({ text: 'Wash your face', d: 0.03, go: () => this.wash(bs) });
+    const mc = this.app.parrots?.blue; if (mc?.state === 'perch' && !mc.at.live && near(mc.at.pos, 2.1, 1.7)) out.push({ text: 'Hold out an arm', d: 0.35, go: () => this.falconer(mc) });
     // the lantern works: the engine's lever, the lantern-makers' benches
     const fa = this.app.factory;
     if (fa?.model) {
@@ -530,6 +535,34 @@ export class Activities {
   // ---------------------------------------------------------------- pet the horse or a cow
   // He steps up beside its shoulder and strokes its neck (the user's "Petting Animal" clip: the right
   // hand reaches ~0.6 m ahead, 0.5 m to his right, at ~1.5 m); the animal stands still and watches him.
+  // two fingers in the mouth; the nearest horse lifts its head and comes
+  whistle() {
+    const { player, audio, animals } = this.app; if (this.active || player.inWater) return; audio?.fx?.('whistle', { vol: 0.2, rev: 0.5, rate: 0.97 + Math.random() * 0.06 }); const a = animals?.call(player.pos);
+    if (a) setTimeout(() => { this.app.onBlow?.(a); this.toast('Somewhere behind you, hooves.', 2.5); }, 900); else this.toast('Nothing comes. The horses are down by the cove way.', 3);
+  }
+  // both hands in the cold water, and up
+  wash(q) {
+    const { player, rig, audio, finds, kick, env } = this.app, w = player.w, f = q.yaw, fx = Math.sin(f), fz = Math.cos(f), ice = env.snowCover > 0.85; let t = 0, n = 0, wet = false; player.locked = true; player.auto = null; player.vel.set(0, 0); const top = finds.basinG.position.y + finds.basinTop;
+    const done = () => { player.locked = false; w.bend = 0; if (rig) rig.hands = null; this.active = null; };
+    this.active = { kind: 'wash', label: 'at the basin', exitText: 'Step back', update: (dt, input) => {
+      t += dt; w.speed = 0; w.setMode('idle'); player.yaw = dampAngle(player.yaw, f, 7, dt); player.pos.x = damp(player.pos.x, q.at.x, 5, dt); player.pos.z = damp(player.pos.z, q.at.z, 5, dt);
+      const c = 2.3, u = (t - 0.5) % c / c, k = t < 0.5 ? 0 : u < 0.32 ? 0 : u < 0.58 ? (u - 0.32) / 0.26 : u < 0.84 ? 1 : 1 - (u - 0.84) / 0.16, e = k * k * (3 - 2 * k), y = (top - 0.03) * (1 - e) + (player.pos.y + 1.5) * e, z = 0.66 - 0.44 * e, rub = k === 1 ? 0.018 * Math.sin(t * 21) : 0, H = (s) => ({ p: new THREE.Vector3(player.pos.x + fx * z + fz * 0.06 * s, y + rub * s, player.pos.z + fz * z - fx * 0.06 * s), pole: new THREE.Vector3(fz * s, -0.9, -fx * s), w: Math.min(1, t * 2.5), curl: 0.5 });
+      if (rig?.ok) rig.hands = { L: H(1), R: H(-1) }; w.bend = 0.62 * (1 - e) * Math.min(1, t * 2);
+      if (u < 0.3 && t > 0.5 && !wet) { wet = true; n++; audio?.fx?.('splash', { vol: 0.16, rate: 1.25 }); kick?.burst?.('water', player.pos.x + fx * 0.62, top + 0.02, player.pos.z + fz * 0.62, -fx, -fz, 0.5, 0.25); } if (u > 0.6 && wet) { wet = false; audio?.fx?.('water', { vol: 0.14, rate: 1.1 }); kick?.burst?.('water', player.pos.x + fx * 0.24, player.pos.y + 1.45, player.pos.z + fz * 0.24, fx, fz, 0.4, 0.15); if (n === 1) this.toast(ice ? 'You break the ice with your knuckles. It wakes you to the bone.' : 'Cold as the hill it came out of.', 3); }
+      if ((n >= 2 && u > 0.97) || (t > 0.6 && (input.hit('e') || input.hit('escape')))) done();
+    } };
+  }
+  // the macaw: an arm held out, and by and by a pound of blue and gold on it
+  falconer(b) {
+    const { player, rig, parrots: P } = this.app, w = player.w; let t = 0, k = 0, phase = 'wait'; player.locked = true; player.auto = null; player.vel.set(0, 0); const yaw = player.yaw, home = b.at, at = P.arm(), deck = this.app.treehouse, out = deck.yaw; b.go(at, { rounds: 0 }); w.busy = true;
+    const done = () => { player.locked = false; w.busy = false; if (rig) rig.hands = null; this.active = null; };
+    this.active = { kind: 'parrot', resting: true, label: 'with an arm held out', exitText: 'Let it go', get phase() { return phase; }, update: (dt, input) => {
+      t += dt; w.speed = 0; w.setMode('idle'); player.yaw = dampAngle(player.yaw, out, 2.5, dt); k = damp(k, phase === 'go' ? 0 : 1, phase === 'go' ? 3 : 4, dt); const f = player.yaw, fx = Math.sin(f), fz = Math.cos(f), dip = phase === 'on' ? 0.05 * Math.exp(-t * 3) * Math.cos(t * 13) + 0.03 : 0; if (rig?.ok) rig.hands = { R: { p: new THREE.Vector3(player.pos.x + fx * 0.36 - fz * 0.42, player.pos.y + 1.24 - dip + 0.01 * Math.sin(this.app.env.elapsed * 1.4), player.pos.z + fz * 0.36 + fx * 0.42), pole: new THREE.Vector3(-fz, -0.55, fx), w: k, curl: 1.3 } };
+      if (phase === 'wait' && b.state === 'perch' && b.at === at) { phase = 'on'; t = 0; this.toast('Heavier than it looks. It turns its head and considers you.', 3.5); }
+      if (phase === 'on' && (t > 26 || (t > 1 && (input.hit('e') || input.hit('escape')))) || (phase === 'wait' && t > 1 && input.hit('e'))) { if (b.at === at) b.go(home, { rounds: 1 }); else b.to = home; phase = 'go'; t = 0; }
+      if (phase === 'wait' && t > 34) { phase = 'go'; t = 0; } if (phase === 'go' && t > 0.9 && b.state !== 'off') done();
+    } };
+  }
   pet(a) {
     const { player, cam, rig } = this.app;
     const w = player.w, p = player.pos;
@@ -922,8 +955,15 @@ export class Activities {
     }
     const c = this.candidates();
     this.prompt = c[0] || null;
-    this.showPrompt(this.prompt?.text);
+    const other = c[1] && c[1].text !== c[0].text ? c[1] : null; this.showPrompt(this.prompt?.text, other?.text);
+    if (this.ladders(dt, input)) return;
+    if (other && input.hit('q')) { this.showPrompt(null); other.go(); return; }
     if (this.prompt && input.hit('e')) { const p = this.prompt; this.showPrompt(null); p.go(); }
+  }
+  // ladders he walks on to without being asked (settle.js stepOn)
+  ladders(dt, input) {
+    const a = this.app, N = a.treehouse?.outside && a.treehouse.spots.nestLadder, L = a.lighthouse?.model && a.lighthouse.spots.ladder;
+    return !!((N && stepOn(this, N, dt, input)) || (L && stepOn(this, L, dt, input)));
   }
   get resting() { return !!this.active?.resting; }
 }

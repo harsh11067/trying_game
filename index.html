@@ -27,7 +27,10 @@
       <h1>Yūgure</h1>
       <p class="sub">a valley at dusk</p>
       <button id="enter">Step into the meadow</button>
-      <p class="hint">Headphones recommended</p>
+      <fieldset class="picture" id="t-picture"><legend>Picture</legend>
+        <label><input type="radio" name="t-quality" value="smooth" /><span>Smooth</span></label><label><input type="radio" name="t-quality" value="auto" /><span>Automatic</span></label><label><input type="radio" name="t-quality" value="full" /><span>Full</span></label>
+      </fieldset>
+      <p class="hint" id="t-hint" aria-live="polite"></p>
       <button type="button" class="linkish" id="replay" hidden>Watch the opening again</button>
     </div>
   </div>
@@ -51,12 +54,12 @@
       </div>
       <div id="journal"></div>
     </div>
-    <div id="prompt"><kbd>E</kbd><span id="prompt-text"></span></div>
+    <div id="prompt"><kbd>E</kbd><span id="prompt-text"></span><span id="prompt-alt" hidden><kbd>Q</kbd><span id="prompt-alt-text"></span></span></div>
     <div id="toast"></div>
     <div id="help">
       <div><kbd>W A S D</kbd> walk · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump · <kbd>1</kbd>–<kbd>9</kbd> moves (<kbd>G</kbd> list) · <kbd>Mouse</kbd> look · <kbd>Wheel</kbd> zoom</div>
-      <div><kbd>E</kbd> interact · <kbd>R</kbd> rain · <kbd>Y</kbd> next season · <kbd>T</kbd> hold to pass time</div>
-      <div><kbd>I</kbd> home (inside the treehouse) · <kbd>P</kbd> music · <kbd>N</kbd> map and routes · <kbd>F</kbd> run the route · <kbd>M</kbd> sound on/off · <kbd>H</kbd> hide help · <button type="button" class="linkish" id="help-about" aria-keyshortcuts="B">About &amp; credits <kbd>B</kbd></button></div>
+      <div><kbd>E</kbd> interact · <kbd>Q</kbd> the other choice · <kbd>J</kbd> whistle for a horse · <kbd>V</kbd> see it from above · <kbd>R</kbd> rain · <kbd>Y</kbd> next season · <kbd>T</kbd> hold to pass time</div>
+      <div><kbd>I</kbd> home (inside the treehouse) · <kbd>P</kbd> settings · <kbd>N</kbd> map and routes · <kbd>F</kbd> run the route · <kbd>M</kbd> sound on/off · <kbd>H</kbd> hide help · <button type="button" class="linkish" id="help-about" aria-keyshortcuts="B">About &amp; credits <kbd>B</kbd></button></div>
     </div>
     <div id="hud-buttons" role="group" aria-label="Valley controls">
       <button type="button" class="pill" id="btn-speed" aria-describedby="speed-tip">
@@ -75,9 +78,12 @@
       <button type="button" class="pill" id="btn-map" aria-haspopup="dialog" aria-expanded="false" aria-keyshortcuts="N">
         <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M2.5 5.2 7 3.5l6 2 4.5-1.7v11L13 16.5l-6-2-4.5 1.7zM7 3.5v11M13 5.5v11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
         Map</button>
+      <button type="button" class="pill" id="btn-above" aria-pressed="false" aria-keyshortcuts="V" title="See the valley from above (V)">
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M10 3 17.5 7 10 11 2.5 7zM2.5 10.6 10 14.6l7.5-4M2.5 14 10 18l7.5-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+        Above</button>
       <button type="button" class="pill" id="btn-music" aria-keyshortcuts="P">
         <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16"><path d="M8 15.2V4.6l8-1.8v10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><ellipse cx="5.8" cy="15.3" rx="2.3" ry="1.8" fill="currentColor"/><ellipse cx="13.8" cy="13.3" rx="2.3" ry="1.8" fill="currentColor"/></svg>
-        Music</button>
+        Settings</button>
     </div>
   </div>
   <div id="fade"></div>
@@ -89,12 +95,12 @@
       <p class="overline">About</p>
       <h2 id="about-title">Yūgure <span class="jp-inline" lang="ja">夕暮れ</span></h2>
       <p class="lede">A small valley to live in for a while. A blossom treehouse on a knoll, a mirror lake under the peaks, huts with smoking chimneys, lanterns along the paths, cows in the long grass.</p>
-      <p>There is nothing to win. Wander the forest, sit on a branch while the robins come down to you, fish from the end of the dock, shake a peach tree and watch the petals fall, sit out a rain shower on the porch, and sleep in the treehouse when the lanterns come on. The seasons turn every few days.</p>
+      <p>There is nothing to win. Wander the forest, whistle for a horse and ride it, hold out an arm to a macaw, row across the lake, fish from the end of the dock, shake a peach tree and watch the petals fall, sit out a rain shower on the porch, and sleep in the treehouse when the lanterns come on. Press <kbd>V</kbd> to see it all from above, like a model on a table. The seasons turn every few days.</p>
       <h3>The story</h3>
       <p>Ren comes home after fifteen years with a broken lantern frame in his bag. Nao’s bench still stands in the lantern works, and the beacon on the ridge is still dark. Follow that thread whenever you like; the map marks where it leads.</p>
       <p><button type="button" class="linkish" id="about-opening">Watch the opening</button><span id="about-last-wrap" hidden> or <button type="button" class="linkish" id="about-last">read the last page again</button></span></p>
       <h3>How it’s made</h3>
-      <p>The land, sky, lake, weather, treehouse and huts are built in code with three.js, and the light changes with the hour and the season. The mountains across the water are real: the Hotaka range above Kamikochi, from survey data. The forest is grown from photographed branches. Every sound is synthesised as you play: the wind, rain and birdsong, and the music, which is composed live from the time of day in old Japanese scales. Models were prepared in Blender, and the furniture in the treehouse room was modelled in Unreal Engine.</p>
+      <p>The land, sky, lake, weather, treehouse and huts are built in code with three.js, and the light changes with the hour and the season. The mountains across the water are real: the Hotaka range above Kamikochi, from survey data. The forest is grown from photographed branches. The wind, rain, water, birds and footsteps are recordings of real places, mixed as you move through them. The music is composed live from the time of day in old Japanese scales. Models were prepared in Blender, and the furniture in the treehouse room was modelled in Unreal Engine.</p>
       <h3>Credits</h3>
       <ul class="credits" id="credits-list"></ul>
       <p class="small" id="credits-foot">Everything not listed above was made in code for this project.</p>
@@ -115,9 +121,16 @@
   <!-- Music & sound (P) -->
   <aside id="music" class="hidden" aria-labelledby="music-title">
     <div class="sheet music-sheet">
-      <button type="button" class="close" id="music-close" aria-label="Close music and sound">×</button>
-      <p class="overline">Music &amp; sound</p>
-      <h2 id="music-title">Listen</h2>
+      <button type="button" class="close" id="music-close" aria-label="Close settings">×</button>
+      <p class="overline">Settings</p>
+      <h2 id="music-title">Picture and sound</h2>
+
+      <section class="group" aria-label="Picture">
+        <fieldset class="picture" id="s-picture"><legend>Picture</legend>
+          <label><input type="radio" name="s-quality" value="smooth" /><span>Smooth</span></label><label><input type="radio" name="s-quality" value="auto" /><span>Automatic</span></label><label><input type="radio" name="s-quality" value="full" /><span>Full</span></label>
+        </fieldset>
+        <p class="small" id="s-hint" aria-live="polite"></p>
+      </section>
 
       <section class="group" aria-label="Valley sound">
         <p class="label">The valley</p>

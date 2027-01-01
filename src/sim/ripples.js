@@ -56,10 +56,11 @@ export class Ripples {
               if (q < 9.0) { float g = exp(-q); h += Q.x * (q - 1.0) * g; foam += Q.y * g; }   // a dent with the water it displaced round it
             } else {
               // a moving hull: water heaped up at the bow, drawn down along it and at the stern
-              vec2 f = Q.xy; float al = dot(r, f) / Q.w, ac = dot(r, vec2(-f.y, f.x)) / P.z;
+              // (she outruns her own waves, and they would pile up into a wall: a rowing boat only draws a low V and a few curls of foam)
+              float big = step(1.5, Q.w), sp = mix(Q.z, Q.z / (1.0 + 0.5 * Q.z), big); vec2 f = Q.xy; float al = dot(r, f) / Q.w, ac = dot(r, vec2(-f.y, f.x)) / P.z;
               float m = exp(-ac * ac * 1.6) * exp(-al * al * 1.6);
-              v += (Q.w > 1.5 ? 0.36 : 1.0) * m * al * 2.6 * Q.z * ${DT.toFixed(6)} * 6.0;
-              foam += Q.z * 0.012 * exp(-ac * ac * 3.0) * exp(-pow(al + 1.0, 2.0) * 6.0) + Q.z * 0.008 * exp(-pow(abs(ac) - 0.9, 2.0) * 9.0) * exp(-pow(al - 0.5, 2.0) * 3.0);
+              v += mix(1.0, 0.24, big) * m * al * 2.6 * sp * ${DT.toFixed(6)} * 6.0;
+              foam += mix(1.0, 0.62, big) * sp * 0.012 * exp(-ac * ac * 3.0) * exp(-pow(al + 1.0, 2.0) * 6.0) + mix(1.0, 0.8, big) * sp * 0.008 * exp(-pow(abs(ac) - 0.9, 2.0) * 9.0) * exp(-pow(al - 0.5, 2.0) * 3.0);
             }
           }
           vec2 e = min(px, N - px); float edge = smoothstep(0.0, 26.0, min(e.x, e.y));   // the window's rim swallows waves

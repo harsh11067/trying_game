@@ -66,7 +66,7 @@ export class Treehouse {
     this.tree = makeBlossomTree(777, {
       trunkLen: 9, trunkRad: 1.3, maxDepth: 5, trunkSplits: 4, lenRatio: 0.66, radRatio: 0.58,
       spread: [0.8, 0.72, 0.78, 0.85, 0.9], wobble: 0.28, upTend: 0.05, lean: 0.02,
-      cardsPerTip: 6, cardSize: 2.6, cardSpread: 1.45, barkColor: '#4d3a2e', fork: { R: 2.5, blend: 0.6, cell: 0.1, up: -0.1 },
+      cardsPerTip: 17, cardSize: 1.5, cardSpread: 1.6, barkColor: '#4d3a2e', fork: { R: 2.5, blend: 0.6, cell: 0.1, up: -0.1 },
       extraBranches: [
         { pts: [[0.6, BR_Y - 0.2, 0.9], [2.6, BR_Y + 0.05, 1.2], [4.6, BR_Y + 0.25, 1.4], [6.6, BR_Y + 0.6, 1.2], [8.4, BR_Y + 1.4, 0.6]], radii: [0.62, 0.46, 0.36, 0.25, 0.14], smallTip: true },
         { pts: [[-0.5, BR_Y + 1.2, -0.6], [-3.0, BR_Y + 1.8, -1.0], [-5.6, BR_Y + 2.6, -0.8], [-7.6, BR_Y + 3.8, -0.2]], radii: [0.55, 0.4, 0.27, 0.15] },
@@ -147,8 +147,8 @@ export class Treehouse {
       // the lying clips stretch him out behind his root: root near the foot board puts his head on the pillow
       bedRoot: T(-1.86, 0.57, 2.4), bedYaw: y,
       bedShot: { pos: T(-0.5, 1.75, 2.45), look: T(-1.85, 0.68, 1.15), fov: 50 },
-      chair: { seat: T(1.2, 0.51, 2.52), facing: y, approach: T(0.62, 0, 2.5), shot: { pos: T(0.12, 1.75, 3.7), look: T(1.15, 0.95, 2.7), fov: 54 } },   // across the table, the lamp in the foreground
-      armchair: { seat: T(1.62, 0.49, 1.13), facing: y + ARM_RY, approach: T(1.15, 0, 1.85), shot: { pos: T(0.2, 1.5, 2.65), look: T(1.6, 0.8, 1.1), fov: 50 } },
+      chair: { back: 0.21, seat: T(1.2, 0.51, 2.52), facing: y, approach: T(0.62, 0, 2.5), shot: { pos: T(0.12, 1.75, 3.7), look: T(1.15, 0.95, 2.7), fov: 54 } },   // across the table, the lamp in the foreground
+      armchair: { back: 0.3, seat: T(1.62, 0.462, 1.13), facing: y + ARM_RY, approach: T(1.15, 0, 1.85), shot: { pos: T(0.2, 1.5, 2.65), look: T(1.6, 0.8, 1.1), fov: 50 } },
     };
     // warm lights the lamp pool hands out when you are inside (lantern on the beam, oil lamp on the table)
     // the candle on the nightstand by the bed, and the fire in the wood stove (orange, and it flickers more)

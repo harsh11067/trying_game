@@ -64,7 +64,7 @@ export class Boat {
     }
     if (env.snowCover > 0.6) fwd = turn = 0;
     // each oar has its own stroke: +1 drives the boat on, −1 backs it; turning, the outer pulls and the inner backs or rests
-    const rate = (hard ? 4.6 : 3.4) * dt; let push = 0, twist = 0;
+    const rate = (hard ? 5.6 : 3.9) * dt; let push = 0, twist = 0;
     for (const [o, side] of [[this.L, 1], [this.R, -1]]) {
       const want = clamp(fwd - side * turn * (fwd ? 0.75 : 1), -1, 1);
       o.k = damp(o.k, Math.abs(want) > 0.05 ? 0.35 + 0.65 * Math.abs(want) : 0, 5, dt);
@@ -72,12 +72,12 @@ export class Boat {
         const p0 = o.ph; o.ph += rate * Math.sign(want);
         const a = Math.sin(p0), b = Math.sin(o.ph);
         if (a <= 0 !== b <= 0 && b > 0) { const q = this.blade(side); lake.addRipple(q.x, q.z, 0.55); if (side > 0 || !fwd) audio?.splash?.(hard ? 0.32 : 0.2); }
-        if (b > 0) { const f = b * want * (hard ? 1.45 : 1); push += f; twist -= side * f; if (Math.random() < dt * 9) { const q = this.blade(side); lake.addRipple(q.x, q.z, 0.18); } }
+        if (b > 0) { const f = b * want * (hard ? 1.85 : 1); push += f; twist -= side * f; if (Math.random() < dt * 9) { const q = this.blade(side); lake.addRipple(q.x, q.z, 0.18); } }
         o.ph = ((o.ph % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
       } else { const rest = 5.1, d = Math.atan2(Math.sin(rest - o.ph), Math.cos(rest - o.ph)); o.ph += clamp(d, -2 * dt, 2 * dt); }
     }
-    this.v += (push * 1.15 - this.v * (0.32 + 0.3 * Math.abs(this.v))) * dt;
-    this.w += (twist * 0.62 - this.w * 1.5) * dt;
+    this.v += (push * 2.7 - this.v * (0.34 + 0.17 * Math.abs(this.v))) * dt;      // a light hull: some 2.4 m/s at an easy stroke, over 3.6 pulling hard, and she runs on between strokes
+    this.w += (twist * 0.95 - this.w * (1.35 + 0.12 * Math.abs(this.v))) * dt;
     const nx = this.x + Math.sin(this.yaw) * this.v * dt, nz = this.z + Math.cos(this.yaw) * this.v * dt, ny = this.yaw + this.w * dt;
     if (Math.abs(this.v) + Math.abs(this.w) > 1e-3) {
       if (this.fits(nx, nz, ny)) { this.x = nx; this.z = nz; this.yaw = ny; this.stuck = 0; }
@@ -97,7 +97,7 @@ export class Boat {
     this.kick = damp(this.kick || 0, 0, 3, dt);
     const y = (f + b + l + r) / 4 + 0.012 * Math.sin(t * 1.3 + this.x) + (this.aboard ? -0.05 : 0), k = dt ? 1 : 0;
     this.y = k ? damp(this.y, y, 6, dt) : y;
-    this.pitch = damp(this.pitch, Math.atan2(b - f, 2.8) - 0.015 * this.v + this.kick, 4, dt || 1);
+    this.pitch = damp(this.pitch, Math.atan2(b - f, 2.8) - 0.03 * clamp(this.v, -1, 1.6) + this.kick, 4, dt || 1);
     this.roll = damp(this.roll, clamp(Math.atan2(l - r, 1), -0.06, 0.06) + 0.02 * Math.sin(t * 0.9 + this.z) + this.w * 0.06, 4, dt || 1);
     const g = this.group; g.position.set(this.x, this.y, this.z); g.rotation.set(this.pitch, this.yaw, this.roll);
     for (const { o, side } of this.oars) {
@@ -107,6 +107,27 @@ export class Boat {
     }
   }
   update(dt, input) { this.row(dt, input); this.pose(dt); }
+
+  // ---- clear of the bank. She lies among posts and reeds, where the first pull of the oars would only run her aground: so he takes her
+  // out himself, by the way the water goes, to where there is room to row.
+  open(x, z, R) { const { lake } = this.app; for (let i = 0; i < 14; i++) for (const r of [R, R * 0.55]) if (lake.depthAt(x + Math.sin(i * 0.449) * r, z + Math.cos(i * 0.449) * r) < 0.45) return false; return true; }
+  wayOut() {
+    if (this.open(this.x, this.z, 7)) return null; const { lake, colliders } = this.app, S = 0.6, W = 140, c = W >> 1, from = new Int32Array(W * W).fill(-2), q = [c * W + c], pass = (x, z) => { for (const [a, b] of [[0, 0], [0.62, 0], [-0.62, 0], [0, 0.62], [0, -0.62]]) if (lake.depthAt(x + a, z + b) < 0.19 || colliders.blockTop(x + a, z + b, 0.1, -0.2, 0) > -Infinity) return false; return true; }; from[q[0]] = -1;
+    for (let h = 0; h < q.length; h++) { const k = q[h], i = k % W, j = (k / W) | 0, x = this.x + (i - c) * S, z = this.z + (j - c) * S;
+      if (h && this.open(x, z, 9)) { const P = []; for (let n = k; n >= 0; n = from[n]) P.push([this.x + (n % W - c) * S, this.z + (((n / W) | 0) - c) * S]); P.reverse(); for (let r = 0; r < 6; r++) for (let n = 1; n < P.length - 1; n++) { P[n][0] = (P[n - 1][0] + 2 * P[n][0] + P[n + 1][0]) / 4; P[n][1] = (P[n - 1][1] + 2 * P[n][1] + P[n + 1][1]) / 4; } return P; }
+      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = i + a, v = j + b, m = v * W + u; if (u < 1 || v < 1 || u > W - 2 || v > W - 2 || from[m] !== -2) continue; from[m] = -3; if (pass(x + a * S, z + b * S)) { from[m] = k; q.push(m); } } }
+    return null;
+  }
+  // one frame of that; true once she is clear
+  leave(dt) {
+    const O = this.out ||= { P: this.wayOut(), i: 0, v: 0, t: 0 }; O.t += dt; if (!O.P || O.t > 22) { this.out = null; return true; }
+    const P = O.P, near = () => Math.hypot(P[O.i][0] - this.x, P[O.i][1] - this.z); while (O.i < P.length - 1 && near() < 1.3) O.i++; const last = O.i === P.length - 1, d = near(), to = Math.atan2(P[O.i][0] - this.x, P[O.i][1] - this.z), off = Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw));
+    if (O.back == null) O.back = Math.abs(off) > 1.9; const e = O.back ? Math.atan2(Math.sin(off + Math.PI), Math.cos(off + Math.PI)) : off, want = (O.back ? -1.3 : 2.1) * Math.max(0.12, Math.cos(e)) * (last ? clamp(d / 2.5, 0.35, 1) : 1);
+    O.v = damp(O.v, want, 1.6, dt); this.w = damp(this.w, clamp(e * 1.5, -0.8, 0.8), 3, dt); this.yaw += this.w * dt; const m = Math.abs(O.v) * dt, h = O.back ? this.yaw + Math.PI : this.yaw, k = clamp(1 - Math.abs(e) / 1.2, 0, 1), a = h + e * k; this.x += Math.sin(a) * m; this.z += Math.cos(a) * m; this.v = O.v;
+    const rate = (2.6 + Math.abs(O.v) * 0.7) * dt; for (const [o, side] of [[this.L, 1], [this.R, -1]]) { o.k = damp(o.k, 0.85 - 0.35 * clamp(side * e, 0, 1), 4, dt); const a = Math.sin(o.ph); o.ph = (o.ph + rate * Math.sign(O.v || 1) + 6.2831853) % 6.2831853; if (a <= 0 && Math.sin(o.ph) > 0) { const q = this.blade(side); this.app.lake.addRipple(q.x, q.z, 0.5); if (side > 0) this.app.audio?.splash?.(0.18); } }
+    if (Math.abs(this.v) > 0.12) this.app.lake.addHull(this.x, this.z, Math.sin(this.yaw) * Math.sign(this.v), Math.cos(this.yaw) * Math.sign(this.v), Math.abs(this.v), 0.55, 1.8);
+    if (last && d < 1.1) { this.out = null; return true; } this.pose(dt); return false;
+  }
 
   // at rest she is solid (he swims round her, boards with E); under way her own box would be in her way
   solid(on) {
@@ -155,12 +176,12 @@ export class Boats {
       kind: 'row', label: 'on the lake', exitText: 'Step ashore',
       update: (dt, input) => {
         t += dt;
-        const rowing = phase === 'row'; b.update(dt, rowing ? input : null);
+        const rowing = phase === 'row' || phase === 'off'; if (phase === 'off') { if (b.leave(dt)) { phase = 'row'; A.toast('All yours. W and S to row, A and D to turn, Shift to pull harder. E to step out.', 5); } } else b.update(dt, rowing ? input : null);
         if (phase === 'in') {
           const k = Math.min(1, t / 1.15), e = k * k * (3 - 2 * k), r = root();
           player.pos.lerpVectors(start, r, e); player.pos.y += Math.sin(e * Math.PI) * 0.45; player.yaw = dampAngle(player.yaw, b.yaw, 6, dt);
           if (k > 0.35 && w.mode !== 'row') w.setMode('row'); w.speed = 0; player.swimming = false; player.inWater = false;
-          if (k >= 1) { phase = 'row'; b.kick = 0.03; A.toast('W and S to row, A and D to turn, Shift to pull harder. E to step out.', 5); }
+          if (k >= 1) { b.kick = 0.03; b.out = null; if (b.open(b.x, b.z, 7)) { phase = 'row'; A.toast('W and S to row, A and D to turn, Shift to pull harder. E to step out.', 5); } else { phase = 'off'; A.toast('He takes her out past the reeds…', 3); } }
         } else if (rowing) {
           player.pos.copy(root()); player.yaw = b.yaw; w.speed = 0;
           w.row = [b.L, b.R];
@@ -169,7 +190,7 @@ export class Boats {
           this.lt = (this.lt || 0) - dt; if (this.lt <= 0) { this.lt = 0.3; out = b.landing(); const s = out ? 'Step ashore' : 'Slip into the water'; if (A.active.exitText !== s) { A.active.exitText = s; A.showPrompt(s); } }
           if ((input.hit('e') || input.hit('escape')) && t > 1.6) {
             out = b.landing(); dive = !out; if (!out) { const p = b.pt(1.25, 0); out = new THREE.Vector3(p.x, -0.6, p.z); }
-            phase = 'out'; t = 0; start.copy(player.pos); A.showPrompt(null);
+            phase = 'out'; t = 0; b.out = null; start.copy(player.pos); A.showPrompt(null);
           }
         } else {
           const k = Math.min(1, t / 0.95), e = k * k * (3 - 2 * k);

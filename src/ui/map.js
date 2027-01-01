@@ -2,7 +2,7 @@
 // baked data the terrain uses (paths, forest, grass zones, shore, heights) plus the real tree
 // positions, like a hand-tinted survey sheet. Only the small marker layer redraws while it is open.
 import { WATER_LEVEL, TREEHOUSE, DOCK, CABINS, ORCHARD, BLOSSOM_TREES, BRANCH_TREE, PLAY_CENTER, FACTORY, HIKE, LIGHTHOUSE, KHATA, CEDAR_WOOD, COVE, ISLE, BARN, lighthouseYaw } from '../world/layout.js';
-import { MILL_AT, OLD_TREE } from '../world/finds.js';
+import { MILL_AT, OLD_TREE, BASIN_AT } from '../world/finds.js';
 import { MAP_SIZE, MAP_RES, MAP_ORIGIN } from '../world/terrain.js';
 
 // same pastures as terrain.js (kept in step by hand; that file doesn't export them)
@@ -31,6 +31,7 @@ const LANDMARKS = [
   { name: 'Old cedar wood', x: CEDAR_WOOD.x, z: CEDAR_WOOD.z, kind: 'cedars' },
   { name: 'South cove', x: COVE.x, z: COVE.z, kind: 'cove' },
   { name: 'Water mill', x: MILL_AT.x, z: MILL_AT.z, kind: 'mill' },
+  { name: 'The horses\' basin', x: BASIN_AT.x, z: BASIN_AT.z, kind: 'basin' },
   { name: 'Bare tree on the knoll', x: OLD_TREE.x, z: OLD_TREE.z, kind: 'baretree' },
   ...CABINS.map((c, i) => ({ name: c.kind === 'farm' ? 'Farmhouse' : 'Hut', x: c.x, z: c.z, yaw: c.yaw, s: c.s, kind: 'hut', id: 'hut' + i })),
 ];

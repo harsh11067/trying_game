@@ -108,6 +108,13 @@ export function initPanels(app) {
   const film = (go) => () => { aboutP.hide(); if (app.mode === 'play' && !app.activities.active) go(); else if (app.mode === 'title') document.getElementById(go === last ? 'enter' : app.story.seen ? 'replay' : 'enter').click(); else app.activities?.toast('Finish what you are doing first.'); }, last = () => app.story.playLast(), first = () => app.story.playOpening();
   $('about-opening').onclick = film(first); $('about-last').onclick = film(last);
 
+  // ---------------------------------------------------------------- how finely the valley is drawn (title screen and settings)
+  const WORDS = { smooth: 'Lighter grass and a softer picture, for a laptop without a graphics card.', auto: 'Finds the best picture this computer can keep smooth.', full: 'Every blade and leaf, drawn sharper than the screen. For a gaming graphics card.' };
+  const sets = [['t-picture', 't-hint', (w) => `${w} Headphones on, if you have them.`], ['s-picture', 's-hint', (w) => w]];
+  const showQ = () => { const m = app.quality.mode; for (const [f, h, say] of sets) { for (const r of $(f).querySelectorAll('input')) r.checked = r.value === m; $(h).textContent = say(WORDS[m]); } };
+  for (const [f] of sets) $(f).addEventListener('change', (e) => { app.quality.set(e.target.value); showQ(); }); showQ();
+  $('btn-above').onclick = () => { if (app.mode === 'play') app.diorama.toggle(); $('c').focus({ preventScroll: true }); };
+
   // ---------------------------------------------------------------- Map (N)
   const map = initMap(app);
   $('btn-map').onclick = () => map.toggle();

@@ -18,6 +18,8 @@ import { makeBlossomTree, treeUniforms } from './world/trees.js';
 import { Colliders } from './core/colliders.js';
 import { Treehouse } from './world/treehouse.js';
 import { Finds } from './world/finds.js';
+import { Parrots } from './actors/parrots.js';
+import { tack, woven } from './systems/ride.js';
 import { Loose } from './systems/loose.js';
 import { buildOutside, stirOutside } from './world/treeout.js';
 import { ageBuildings } from './world/patina.js';
@@ -55,6 +57,7 @@ import { Story } from './story/story.js';
 import { initPanels } from './ui/panels.js';
 import { Routes } from './systems/route.js';
 import { FarCull } from './systems/farcull.js';
+import { Diorama } from './systems/diorama.js';
 import { camFade } from './world/camfade.js';
 import { Moves } from './systems/moves.js';
 import { CharacterRig, heroU } from './actors/rig.js';
@@ -216,7 +219,7 @@ async function build() {
   app.player.onLand = (v) => audio.land(v);
   // pushing through a bough: it swings, gives up a few leaves or its snow, and he hears it
   app.player.onBrush = (kind, k, sp, p, o) => {
-    const snow = env.snowCover > 0.45, fern = kind === 'fern'; audio.fx('rustle', { vol: (fern ? 0.07 : 0.13) * Math.min(1.5, 0.5 + sp * 0.3) * (0.5 + k * 0.5), rate: (fern ? 1.35 : kind === 'fir' ? 0.8 : 1) * (0.9 + Math.random() * 0.2) });
+    const snow = env.snowCover > 0.45, fern = kind === 'fern', now = performance.now(); if (now - (app.brushedAt || 0) > (fern ? 620 : 380)) { app.brushedAt = now; audio.fx('rustle', { vol: (fern ? 0.035 : 0.1) * Math.min(1.2, 0.6 + sp * 0.14) * (0.5 + k * 0.5), rate: (fern ? 0.95 : kind === 'fir' ? 0.75 : 0.9) * (0.9 + Math.random() * 0.2), lp: fern ? 1900 : 3200 }); }
     if (o && !fern) app.forest.bump(o.x, o.z, Math.min(1, 0.35 + k * 0.4 + sp * 0.12)); if (fern) return;
     const at = p.clone(); at.y += 1.9; if (snow) app.particles.burst(at, 0.8, 14, { snow: true, spread: 0.4, vy: -0.5, size: 0.55 }); else if (kind === 'leaf' && env.autumnW > 0.3 && Math.random() < 0.7) app.particles.burst(at, 0.7, 5, { spread: 0.5 });
   };
@@ -251,7 +254,10 @@ async function build() {
   app.lake.hiddenDuringReflection.push(app.cedar?.group, app.barn.root, app.factory?.root, app.trail?.group, app.props?.group, app.treehouse?.root,
     ...app.orchard.trees.map((t) => t.group), ...app.blossoms.map((b) => b.group),
     () => app.animals?.list.map((a) => a.holder) ?? [], () => app.lighthouse?.far ?? [], app.khata?.inner);
-  app.finds = await new Finds(app, loader).load(); app.lake.hiddenDuringReflection.push(app.finds.treeG, app.finds.wellG, () => (app.finds.moths ? [app.finds.moths] : []));
+  app.finds = await new Finds(app, loader).load(); app.lake.hiddenDuringReflection.push(app.finds.treeG, app.finds.wellG, ...(app.finds.cornerG || []), () => (app.finds.moths ? [app.finds.moths] : []));
+  app.parrots = await new Parrots(app, scene).load(loader).catch((e) => { console.warn('the parrots did not load', e); return null; });
+  app.lake.hiddenDuringReflection.push(app.finds.basinG, () => app.parrots?.list.map((p) => p.holder) ?? []);
+  app.tackMat = new THREE.MeshStandardMaterial({ color: '#7a3b2c', roughness: 0.96, side: THREE.DoubleSide, map: woven() }); app.ropeMat = new THREE.MeshStandardMaterial({ color: '#8a7350', roughness: 0.95 }); for (const m of [app.tackMat, app.ropeMat]) m.userData.noAge = m.userData.noWeather = true; for (const a of app.animals.list) if (a.sp === 'horse') tack(a, app.tackMat);
   app.loose = new Loose(app); app.lake.hiddenDuringReflection.push(app.loose.group);
   app.boats = new Boats(app, scene);
   app.nature = await loader.loadAsync(import.meta.env.BASE_URL + 'models/nature.glb').then((g) => new Nature(app, scene, g)).catch((e) => { console.warn('scanned rocks and plants did not load', e); return null; }); await app.nature?.lay(loader, scene);
@@ -297,9 +303,17 @@ async function build() {
   app.hummers = new Hummingbirds(scene, loader, app.petalEmitters.slice(0, app.blossoms.length + app.orchard.trees.length));
   app.hummers.ready.then(() => app.lake.hiddenDuringReflection.push(...app.hummers.holders));
   const camRight = new THREE.Vector3();
+  {
+    const pan = (p) => camRight.set(1, 0, 0).applyQuaternion(camera.quaternion).dot(_sv.copy(p).sub(camera.position).normalize()) * 0.8, heard = (p, r) => Math.max(0, 1 - p.distanceTo(camera.position) / r) ** 1.5, _sv = new THREE.Vector3();
+    if (app.parrots) { app.parrots.onCry = (p, k, v) => { const h = heard(p, 75); if (h > 0.01) audio.fx('squawk', { vol: 0.2 * v * h, rate: (k === 'red' ? 0.9 : 1.02) + Math.random() * 0.1, pan: pan(p), rev: 0.3, lp: 2200 + 2600 * h }); }; app.parrots.onFlap = (p, v = 1) => { const h = heard(p, 26); if (h > 0.02) audio.fx('flap', { vol: 0.2 * v * h, rate: 0.72 + Math.random() * 0.1, pan: pan(p), lp: 2600 }); }; }
+    app.animals.onMunch = (a) => { const h = heard(a.pos, 12); if (h > 0.02) audio.fx('rustle', { vol: 0.07 * h, rate: 0.55 + Math.random() * 0.15, pan: pan(a.pos), lp: 1500 }); };
+    app.animals.onLap = (a, p) => { const h = heard(p, 14); if (h > 0.02) audio.fx('water', { vol: 0.09 * h, rate: 0.7 + Math.random() * 0.2, pan: pan(p), lp: 1700 }); };
+    app.onBlow = app.animals.onBlow = (a) => { const h = heard(a.pos, 26); if (h > 0.02) audio.fx('snort', { vol: 0.3 * h, rate: 0.9 + Math.random() * 0.15, pan: pan(a.pos), lp: 2600 }); };
+  }
   app.animals.onMoo = (a, d) => {
     camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
     const dir = a.pos.clone().sub(camera.position).normalize();
+    if (a.sp === 'bison') return void audio.fx('rumble', { vol: 0.3 * Math.max(0, 1 - d / 60), rate: 0.85 + Math.random() * 0.15, pan: camRight.dot(dir) * 0.8, rev: 0.2 });
     audio.moo(camRight.dot(dir) * 0.8, 0.07 * Math.max(0.1, 1 - d / 70));
   };
   // soft hoof falls from the cows and the horse when you are close
@@ -324,7 +338,7 @@ async function build() {
   // the mill's walls and floors, and the khata's: one shadow each. What turns, swings or comes and goes keeps its own
   { const F = app.factory, P = F.parts || {}, K = app.khata; for (const [r, no] of [[F.root, [F.works?.root, F.leverArm, P.hh?.o, P.hm?.o]], [K.root, [K.wheel, K.sway, ...(K.doors || []).map((d) => d.piv)]]]) oneShadow(r, (o) => no.includes(o) || /lantern/i.test(o.name)); }
   app.life = new HomeLife(app, homeProps, kilim); app.camera = camera; app.places = new Places(app, audio); if (homeProps && app.factory.works) app.factory.dryingBoards(homeProps, app.life.mat); weather(outdoors);
-  app.activities = new Activities(app);
+  app.activities = new Activities(app); app.diorama = new Diorama(app);
   app.routes = new Routes(app); app.routes.onArrive = (g, was) => { if (was) app.activities.toast(g.name.startsWith('Near') || g.name.startsWith('A spot') ? 'Here you are.' : `${g.name}. Here you are.`, 3); }; app.routes.onTake = () => app.activities.toast('You take it from here. F sends him on again.', 2.6);
   app.moves = new Moves(app);
   singlePassGlass();
@@ -442,11 +456,21 @@ function setPR(pr) {
 }
 const CARD_STEPS = [75, 100, 135];
 function saveQuality() {
-  try { localStorage.setItem(Q_KEY, JSON.stringify({ pr: curPR, grass: app.grass?.density ?? 1, cards: app.forest?.cardDist ?? 135 })); } catch (e) { /* private mode */ }
+  try { localStorage.setItem(Q_KEY, JSON.stringify({ mode: Q.mode, pr: curPR, grass: app.grass?.density ?? 1, cards: app.forest?.cardDist ?? 135 })); } catch (e) { /* private mode */ }
 }
+// The player's own word on it: 'smooth' and 'full' hold still, 'auto' finds its own level. Full also draws finer than the screen, so edges and far leaves are clean.
+const Q = { mode: ['smooth', 'auto', 'full'].includes(savedQ?.mode) ? savedQ.mode : 'auto' };
+function setQuality(mode) {
+  Q.mode = mode; const full = mode === 'full', low = mode === 'smooth', pr = full ? Math.max(1.25, Math.min(window.devicePixelRatio, 1.5)) : low ? 0.75 : Math.min(maxPR, 1);
+  if (params.has('fixed') || params.has('pr')) return; if (Math.abs(pr - curPR) > 0.01) setPR(pr); app.grass?.setDensity(low ? 0.55 : 1); if (app.forest) app.forest.cardDist = low ? 75 : 135; qInit = true; qLow = qVeryLow = qHigh = 0; qHold = 6; slow = 0; saveQuality();
+}
+app.quality = { get mode() { return Q.mode; }, set: setQuality };
+let slow = 0, slowSaid = false;
+function watchFull(dt) { if (Q.mode !== 'full' || slowSaid || dt > 0.25 || document.hidden || app.mode !== 'play') return; slow = dt > 1 / 26 ? slow + dt : Math.max(0, slow - dt * 2); if (slow > 8) { slowSaid = true; app.activities.toast('Full is heavy on this computer. Settings (P) has Automatic, which keeps it smooth.', 7); } }
 let qLow = 0, qVeryLow = 0, qHigh = 0, qHold = 0;
 function adaptQuality(rawDt) {
   if (params.has('fixed') || params.has('pr')) return;
+  if (Q.mode !== 'auto') { watchFull(rawDt); return; }
   if (!qInit) {
     qInit = true;
     if (savedQ) { app.grass?.setDensity(Math.min(1, Math.max(0.55, savedQ.grass ?? 1))); if (app.forest) app.forest.cardDist = CARD_STEPS.includes(savedQ.cards) ? savedQ.cards : 135; }
@@ -500,6 +524,8 @@ function handleKeys(dt) {
   if (input.hit('r')) { env.toggleRain(); app.activities.toast(env.forcedWeather === 'rain' ? 'Clouds roll in over the peaks…' : 'The sky begins to clear.', 3); }
   if (input.hit('y')) { env.nextSeason(); app.activities.toast(`${env.seasonName} comes to the valley.`, 3); }
   if (input.hit('m')) { audio.toggleMute(); app.activities.toast(audio.muted ? 'Sound off' : 'Sound on', 1.5); }
+  if (input.hit('j') && app.activities.whistle) app.activities.whistle();
+  if (input.hit('v')) app.diorama.toggle();
   if (input.hit('h')) ui.help.classList.toggle('hidden');
   if (input.hit('b')) panels?.about.toggle();
   if (input.hit('p')) panels?.music.toggle();
@@ -553,20 +579,21 @@ function frame(ts) {
     // the first time he swims out of his depth, say how it works
     if (player.swimming && !app.toldSwim && !app.activities.active) { app.toldSwim = true; app.activities.toast('Swimming. WASD to swim, Shift to go faster; head for the shore to climb out.', 4.5); }
     else if (player.swimming) app.toldSwim = true;
-    const extra = player.w.mode === 'dangle' || player.w.mode === 'sit' || player.w.mode === 'row' ? -0.45 : 0;
+    const extra = player.w.mode === 'dangle' || player.w.mode === 'sit' || player.w.mode === 'row' ? -0.45 : player.w.mode === 'ride' ? -0.2 : 0;
     app.cam.setRoom(app.treehouse.isInside(player.pos) ? app.treehouse : app.factory?.isInside(player.pos) ? app.factory : app.lighthouse?.isInside(player.pos) ? app.lighthouse : app.khata?.isInside(player.pos) ? app.khata : app.barn.isInside(player.pos) ? app.barn : null);
     player.indoors = !!app.cam.room;
-    if (!app.debugCam) app.cam.update(dt, input, player.pos, player.yaw, player.w.speed > 0.3, extra);
+    if (!app.debugCam) app.cam.update(dt, input, player.pos, player.yaw, player.w.speed > 0.3 || !!app.activities.active?.moving, extra);
+    if (!app.debugCam) app.diorama.update(dt, input);
     // a mouse drag while seated hands the view back to the free camera
     if (app.cam.shot && !app.activities.active?.holdShot && (Math.abs(input.mdx) + Math.abs(input.mdy) > 2)) app.cam.clearShot();
   } else if (app.mode === 'film') {
     app.cinema.update(dt);
   } else {
     player.update(dt, input, 0, env.elapsed, {});
-    if (!app.debugCam) titleCamera(dt);
+    if (!app.debugCam) { if (!app.diorama.title(dt)) titleCamera(dt); ui.fade.style.transition = 'none'; ui.fade.style.opacity = app.diorama.veil > 0.001 ? app.diorama.veil : ''; }
   }
   const who = app.mode === 'play' ? player.pos : app.mode === 'film' ? app.cinema.focus : null;      // whose room is lit, whose forge is heard
-  app.focus = app.debugCam ? app.focus : (app.mode === 'play' ? player.pos : camera.position);
+  app.focus = app.debugCam ? app.focus : (app.mode === 'play' ? player.pos : app.mode === 'title' && app.lodAt || camera.position);
   camFade.uFocus.value.copy(app.mode === 'play' ? player.pos : camera.position).y += app.mode === 'play' ? 1.3 : 0;   // trees between lens and him dissolve
   const lodAt = app.lodAt || camera.position;      // through the telescope: the country it is pointed at
   app.farCull?.update(lodAt, dt);
@@ -585,7 +612,7 @@ function frame(ts) {
   app.factory?.update(env, dt, who, camera.position, audio);
   app.trail?.update(env, dt, who, audio);
   app.lighthouse?.update(env, dt, who, camera.position);
-  app.boats?.update(dt); app.nature?.update(env, lodAt); app.finds?.update(dt, env, camera.position); app.loose?.update(dt, env);
+  app.boats?.update(dt); app.nature?.update(env, lodAt); app.finds?.update(dt, env, camera.position); app.parrots?.update(dt, env, player, camera.position); app.loose?.update(dt, env);
   app.khata?.update(env, dt, who, camera.position); app.life?.update(dt, env, who);
   app.cedar?.update(env, dt, camera.position);
   app.shore?.update(env, dt, camera.position);
@@ -722,12 +749,13 @@ setInterval(saveGame, 20000);
 addEventListener('beforeunload', saveGame);
 await step('ready', 100);
 // About (B) with credits, Music & sound (P) with the player's own Spotify / YouTube Music
+if (savedQ && Q.mode !== 'auto') setQuality(Q.mode);
 panels = initPanels(app);
 app.panels = panels;
 // the first time in, the story opens the valley; after that only when asked
 app.save = saveGame;
 const enterBtn = document.getElementById('enter'), replayBtn = document.getElementById('replay');
-const openWith = (film) => { try { audio.start(); } catch (e) { console.warn('audio', e); } ui.title.classList.add('hidden'); if (film) app.story.playOpening(() => enterPlay()); else enterPlay(); };
+const openWith = (film) => { app.diorama.leaveTitle(); ui.fade.style.opacity = ui.fade.style.transition = ''; try { audio.start(); } catch (e) { console.warn('audio', e); } ui.title.classList.add('hidden'); if (film) app.story.playOpening(() => enterPlay()); else enterPlay(); };
 enterBtn.onclick = () => openWith(!app.story.seen); replayBtn.onclick = () => openWith(true); replayBtn.hidden = !app.story.seen;
 if (params.has('story')) { const v = params.get('story'); if (/^\d$/.test(v)) { app.story.step = +v; app.story.seen = true; app.story.settle(); } }
 // debug camera from URL: ?cam=x,y,z,tx,ty,tz

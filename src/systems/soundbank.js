@@ -263,6 +263,22 @@ const FOLEY = {
     }
     return d;
   },
+  // a macaw: a raw throat, two or three shouts run together; (only ever heard across a meadow, so it is filtered like one)
+  squawk(rnd) {
+    const n = 1 + Math.floor(rnd() * 2.2), d = new Float32Array(Math.floor(SR * (0.15 + n * 0.5))); let at = 0.01;
+    for (let k = 0; k < n; k++) {
+      const len = 0.26 + rnd() * 0.16, f0 = 560 + rnd() * 120, rough = 62 + rnd() * 26, a = new Biquad('bp', 1500, 2.2, SR), b = new Biquad('bp', 2900, 3, SR), lp = new Biquad('lp', 4300, 0.7, SR); let ph = 0, q = 0;
+      for (let i = 0; i < len * SR; i++) { const u = i / (len * SR), f = f0 * (0.82 + 0.5 * Math.sin(Math.PI * Math.min(1, u * 1.25)) - 0.22 * u); ph += f * (1 + 0.05 * (rnd() - 0.5)) / SR; q += rough / SR; if ((i & 63) === 0) a.set('bp', 1150 + 900 * Math.sin(Math.PI * u), 2.2); const s = (2 * (ph % 1) - 1) * (0.5 + 0.5 * Math.sin(TAU * q)) + (rnd() * 2 - 1) * 0.22, e = Math.min(1, u / 0.07) * Math.min(1, (1 - u) / 0.28); d[Math.floor(at * SR) + i] += lp.p(a.p(s) + b.p(s) * 0.55) * e * (1 - k * 0.15); }
+      at += len + 0.05 + rnd() * 0.06;
+    }
+    return d;
+  },
+  // a horse blowing through its nose: the lips flutter and slow down
+  snort(rnd) { const len = 0.75, d = new Float32Array(SR * 0.85), a = new Biquad('bp', 620, 0.8, SR), lp = new Biquad('lp', 2300, 0.7, SR); let q = 0; for (let i = 0; i < len * SR; i++) { const u = i / (len * SR); q += (34 - 17 * u) / SR; const fl = 0.35 + 0.65 * Math.max(0, Math.sin(TAU * q)) ** 1.5; d[i] = lp.p(a.p(rnd() * 2 - 1)) * fl * Math.min(1, u / 0.05) * (1 - u) ** 1.3; } return d; },
+  // and a bison: a long low rumble out of the chest
+  rumble(rnd) { const len = 1.1 + rnd() * 0.5, d = new Float32Array(Math.floor(SR * (len + 0.1))), a = new Biquad('bp', 190, 2, SR), b = new Biquad('bp', 460, 3, SR), lp = new Biquad('lp', 900, 0.7, SR); let ph = 0; for (let i = 0; i < len * SR; i++) { const u = i / (len * SR), f = (44 + 7 * Math.sin(u * 3)) * (1 + 0.16 * (rnd() - 0.5)); ph += f / SR; const s = 2 * (ph % 1) - 1 + (rnd() - 0.5) * 0.9; d[i] = lp.p(a.p(s) * 1.3 + b.p(s) * 0.4) * Math.min(1, u / 0.18) * Math.min(1, (1 - u) / 0.45); } return d; },
+  // two fingers in the mouth, to call a horse: up, and over
+  whistle(rnd) { const d = new Float32Array(SR * 0.95); whistle(d, SR, 0.01, 0.26, 1500, 2450, 0.7, { att: 0.12, rel: 0.25 }); whistle(d, SR, 0.34, 0.46, 2500, 1650, 0.75, { att: 0.08, rel: 0.45 }); grain(d, SR, 0, 0.85, 'bp', 2200, 1.2, 0.05, rnd, { att: 0.2, decay: 1.2 }); return d; },
   // the reel's ratchet, looped while reeling
   reel(rnd) { const d = new Float32Array(SR * 0.5); for (let i = 0; i < 15; i++) grain(d, SR, i / 30, 0.012, 'bp', 2600 + rnd() * 300, 3, 0.7, rnd, { att: 0.05, decay: 4 }); return d; },
   drip(rnd) { const d = new Float32Array(SR * 0.12); const f = 1500 + rnd() * 1200; whistle(d, SR, 0, 0.05, f, f * 0.55, 0.7, { att: 0.05, rel: 0.7 }); return d; },
@@ -352,7 +368,7 @@ const INST_SR = { koto: SR, bell: SR, flute: SR, pad: SR_LOW };
 export function* renderJobs() {
   const rnd = mulberry32(777);
   for (const [k, fn] of Object.entries(FOLEY)) {
-    const n = k === 'moo' ? 3 : (k === 'door' || k === 'reel' || k === 'whoosh' || k === 'splash') ? 1 : 4;
+    const n = /^(moo|squawk|snort|rumble)$/.test(k) ? 3 : k === 'whistle' ? 1 : (k === 'door' || k === 'reel' || k === 'whoosh' || k === 'splash') ? 1 : 4;
     const data = [];
     for (let i = 0; i < n; i++) data.push(normalize(fn(rnd)));
     yield { group: 'foley', key: k, sr: SR, data };

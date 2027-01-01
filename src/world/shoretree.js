@@ -13,7 +13,7 @@ export class ShoreTree {
     const LY = 2.35;
     this.tree = makeBlossomTree(4242, {
       trunkLen: 4.6, trunkRad: 0.55, maxDepth: 4, trunkSplits: 3, lenRatio: 0.72, radRatio: 0.6,
-      spread: [0.85, 0.8, 0.85, 0.9], wobble: 0.3, lean: 0.35, cardsPerTip: 5, cardSize: 2.2, cardSpread: 1.3, barkColor: '#4a3a30',
+      spread: [0.85, 0.8, 0.85, 0.9], wobble: 0.3, lean: 0.35, cardsPerTip: 14, cardSize: 1.3, cardSpread: 1.4, barkColor: '#4a3a30',
       extraBranches: [
         { pts: [[0.2, LY - 0.35, 0], [1.6, LY - 0.05, 0.1], [3.2, LY + 0.05, 0.25], [4.8, LY + 0.25, 0.2], [6.3, LY + 0.8, -0.1], [7.4, LY + 1.6, -0.4]], radii: [0.42, 0.33, 0.27, 0.21, 0.14, 0.08] },
       ],

@@ -383,6 +383,10 @@ export class CedarWood {
       else for (let i = 0; i < p.count; i++) geo.i.push(base + i);
       colliders.addCircle(x, z, R * 1.05, 'rock', gy - 1, gy + R * 1.4);
     }
+    // the stone one rests on at the foot of the great tree: sunk in, mossed over, its top worn nearly flat
+    { const { seat: q, facing } = this.spots.rest, sf = Math.sin(facing), cf = Math.cos(facing), gy = H(q.x, q.z) - 0.12, top = q.y, h = top - gy, ico = new THREE.IcosahedronGeometry(1, 4), p = ico.attributes.position, base = geo.p.length / 3;
+      for (let i = 0; i < p.count; i++) { const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i), d = 1 + 0.13 * fbm(vx * 1.7 + 31, vz * 1.7 + vy, 3) + 0.03 * noise2(vx * 6, vy * 6 + vz * 5), a = vx * 0.56 * d, b = vz * 0.4 * d - 0.1, y = Math.min(1, vy * 1.45 * d), up = Math.max(0, y), dip = up > 0.92 ? 0.012 * noise2(vx * 7, vz * 7) : 0; geo.v(q.x + cf * a + sf * b, gy + y * h - Math.max(0, dip), q.z - sf * a + cf * b, vx + vz, vy, mix3([0.72, 0.7, 0.66], MOSS, Math.min(1, sstep(0.35, 1, up) * 0.55 + 0.25 * noise2(vx * 3, vz * 3)))); }
+      for (let i = 0; i < p.count; i++) geo.i.push(base + i); colliders.addCircle(q.x - sf * 0.1, q.z - cf * 0.1, 0.34, 'rock', gy - 1, top - 0.02); }
     const stoneMat = new THREE.MeshStandardMaterial({ map: this.barkMat.map, vertexColors: true, roughness: 0.97, color: '#9a948a' });
     this.floorMesh = new THREE.Mesh(geo.build(), stoneMat);
     this.floorMesh.castShadow = true; this.floorMesh.receiveShadow = true;

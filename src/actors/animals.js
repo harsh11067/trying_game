@@ -11,9 +11,12 @@ import { oneSkin, smooth, takesRoom } from '../render/still.js';
 
 const V = THREE.Vector3;
 
+const S_NEAR = 2.5;
 const SPECIES = {
   cow: { file: 'cow', length: 2.35, walk: 0.8, run: 2.4, turn: 0.55, body: [[0.62, 0.36], [0.05, 0.44], [-0.62, 0.42]], shy: 3.2, flee: 0, herd: true, rig: 'cow', graze: 0.75 },
   horse: { file: 'horse', length: 2.45, walk: 1.2, run: 3.4, turn: 0.7, body: [[0.6, 0.36], [0, 0.4], [-0.6, 0.38]], shy: 6, flee: 0, rig: 'horse', graze: 0.6, playful: 0.35 },
+  // bison (walk by its maker; grazing, looking about and the shake of the head made in Blender, work/blender/beasts.py)
+  bison: { file: 'bison', length: 3.0, turn: 0.42, body: [[0.75, 0.55], [0.1, 0.56], [-0.65, 0.48]], walk: 0.72, run: 2.3, shy: 4.5, flee: 0, clips: true, stride: 1.5, tint: [1.75, 1.5, 1.25] },
   deer: { file: 'deer', length: 1.6, turn: 1.1, body: [[0.25, 0.3], [-0.3, 0.3]], walk: 1.0, run: 7.5, shy: 26, flee: 1, clips: true },
   stag: { file: 'stag', length: 1.9, turn: 1.0, body: [[0.3, 0.34], [-0.35, 0.34]], walk: 1.0, run: 7.0, shy: 30, flee: 1, clips: true },
   // brown bear (Blender-converted, 8 clips): forages, rises on its hind legs to watch you, then bolts
@@ -29,8 +32,10 @@ const PLAN = [
   ['cow', -120, 30, 30], ['cow', -132, 42, 30], ['cow', -108, 46, 30],
   // a pair near the east lane
   ['cow', 104, 6, 26], ['cow', 118, -4, 26],
-  // one horse by the fence
-  ['horse', 16, 118, 18],
+  // two horses that share the meadow above the cove way, and the stone basin in it (finds.js)
+  ['horse', 16, 118, 18], ['horse', 27, 127, 16, { coat: '#a98f78', size: 0.95 }],
+  // the bison keep to the high grass south of the farm
+  ['bison', 62, 150, 24], ['bison', 70, 141, 24], ['bison', 53, 160, 24, { size: 0.84 }], ['bison', 75, 158, 24, { size: 0.9 }],
   // deer at the forest edges
   ['deer', -190, -40, 45], ['deer', -176, -26, 45], ['stag', 188, 40, 50],
   // the bear, far along the east trail beyond the lake
@@ -47,16 +52,16 @@ export class Animals {
     const files = [...new Set(PLAN.map((p) => SPECIES[p[0]].file))];
     this.ready = Promise.all(files.map((f) => loader.loadAsync(`${import.meta.env.BASE_URL}models/${f}.glb`).then((g) => [f, g]))).then((res) => {
       const lib = Object.fromEntries(res);
-      for (const [sp, x, z, r] of PLAN) this.spawn(sp, lib[SPECIES[sp].file], x, z, r);
+      for (const [sp, x, z, r, o] of PLAN) this.spawn(sp, lib[SPECIES[sp].file], x, z, r, o);
     }).catch((e) => console.warn('animals failed', e));
   }
 
-  spawn(sp, gltf, x, z, homeR) {
+  spawn(sp, gltf, x, z, homeR, o2 = {}) {
     const S = SPECIES[sp];
     const model = SkeletonUtils.clone(gltf.scene);
     const box = new THREE.Box3().setFromObject(gltf.scene);
     const size = box.getSize(new V());
-    const scale = (S.length / size.z) * (0.92 + this.rnd() * 0.16);
+    const scale = (S.length / size.z) * (0.92 + this.rnd() * 0.16) * (o2.size || 1);
     model.scale.multiplyScalar(scale);
     model.position.y = -box.min.y * scale;
     const holder = new THREE.Group();
@@ -69,6 +74,8 @@ export class Animals {
           o.material.roughness = Math.max(0.7, o.material.roughness ?? 0.8);
           o.material.metalness = 0;
           o.material.envMapIntensity = 0.6;
+          if (S.tint) o.material.color.setRGB(...S.tint);
+          if (o2.coat) o.material.color.multiply(new THREE.Color(o2.coat));
         }
       }
     });
@@ -82,8 +89,8 @@ export class Animals {
     if (S.clips) {
       a.mixer = new THREE.AnimationMixer(model);
       const find = (n) => gltf.animations.find((c) => c.name === n) || gltf.animations.find((c) => c.name.endsWith('|' + n));
-      for (const n of ['Idle', 'Idle_2', 'Idle_Headlow', 'Eating', 'Walk', 'Trot', 'Gallop', 'StandHind', 'RiseHind', 'DropHind']) { const c = find(n); if (c) a.acts[n] = a.mixer.clipAction(c); }
-      for (const n of ['RiseHind', 'DropHind']) if (a.acts[n]) { a.acts[n].setLoop(THREE.LoopOnce, 1); a.acts[n].clampWhenFinished = true; }
+      for (const n of ['Idle', 'Idle_2', 'Idle_Headlow', 'Eating', 'Walk', 'Trot', 'Gallop', 'StandHind', 'RiseHind', 'DropHind', 'Shake']) { const c = find(n); if (c) a.acts[n] = a.mixer.clipAction(c); }
+      for (const n of ['RiseHind', 'DropHind', 'Shake']) if (a.acts[n]) { a.acts[n].setLoop(THREE.LoopOnce, 1); a.acts[n].clampWhenFinished = true; }
       a.cur = a.acts.Eating || a.acts.Idle; a.cur.play(); a.cur.time = this.rnd() * 3;
     } else if (S.rig) {
       a.mixer = new THREE.AnimationMixer(model);
@@ -93,6 +100,8 @@ export class Animals {
       a.gait.onStep = (L, p) => this.onHoof?.(a, p, L.front);
       a.graze = this.rnd() < S.graze ? 1 : 0; a.mood = 3 + this.rnd() * 10; a.lookAt = null;
     }
+    // stood on its feet as it is posed, not as it was bound
+    if (S.stride) { if (S.sole === undefined) { a.mixer.update(0); model.updateMatrixWorld(true); const v = new V(), inv = new THREE.Matrix4().copy(model.matrixWorld).invert(); let y = 9; model.traverse((o) => { if (o.isMesh) for (let i = 0; i < o.geometry.attributes.position.count; i += 2) y = Math.min(y, o.getVertexPosition(i, v).applyMatrix4(o.matrixWorld).applyMatrix4(inv).y); }); S.sole = y; } model.position.y = -S.sole * scale - 0.015; }
     this.place(a);
     if (a.gait) { a.gait.reset(); a.mixer.update(0); a.gait.init(); }
     this.scene.add(holder);
@@ -183,8 +192,11 @@ export class Animals {
       }
       // leaned on, a cow looks round, and by and by makes way
       if (a.nudged) { a.nudged = Math.max(0, a.nudged - dt * 0.5); if (a.nudged > 0.85 && a.state === 'idle' && !a.petted && !S.flee) { a.nudged = 0.3; a.state = 'walk'; a.t = 0; a.hurry = false; const y = a.yaw - 0.55 * a.nudgeSide; a.target = new V(a.pos.x + Math.sin(y) * 5, 0, a.pos.z + Math.cos(y) * 5); } }
+      if (a.ridden) { this.ride(a, dt); this.stand(a, dt, dCam, env); continue; }
+      // the horses go and drink at the basin; one that has been called comes to whoever called it
+      if (a.sp === 'horse' && this.basin) this.water(a, dt, player, dp);
       if (a.state === 'idle') {
-        if (a.t > a.wait && !a.rearT) {
+        if (a.t > a.wait && !a.rearT && !a.drink && !a.called) {
           a.state = 'walk'; a.t = 0; a.target = this.pickTarget(a);
           // the horse sometimes trots over to the far side of its paddock
           a.hurry = !!S.playful && this.rnd() < S.playful && a.target.distanceTo(a.pos) > a.homeR * 0.5;
@@ -207,18 +219,26 @@ export class Animals {
         } else {
           // round in a curve, stepping, never a spin on planted feet; and round whatever stands in the way
           let to = Math.atan2(tx, tz); const L = S.length * 0.5, free = (y) => { for (const f of [L + 0.5, L + 1.6]) { const x = a.pos.x + Math.sin(y) * f, z = a.pos.z + Math.cos(y) * f; if (this.colliders.blockTop(x, z, 0.42, this.terrain.height(x, z), 0.25) > -Infinity || this.crowded(a, x, z)) return false; } return true; };
-          if (!free(a.yaw)) { a.side ||= Math.sin(to - a.yaw) >= 0 ? 1 : -1; for (const k of [0.6, 1.2, 1.9]) { if (free(a.yaw + k * a.side)) { to = a.yaw + k * a.side; break; } if (free(a.yaw - k * a.side)) { to = a.yaw - k * a.side; a.side *= -1; break; } } a.blocked = (a.blocked || 0) + dt; } else { a.blocked = 0; a.side = 0; }
+          if (!a.drink?.leg && !free(a.yaw)) { a.side ||= Math.sin(to - a.yaw) >= 0 ? 1 : -1; for (const k of [0.6, 1.2, 1.9]) { if (free(a.yaw + k * a.side)) { to = a.yaw + k * a.side; break; } if (free(a.yaw - k * a.side)) { to = a.yaw - k * a.side; a.side *= -1; break; } } a.blocked = (a.blocked || 0) + dt; } else { a.blocked = 0; a.side = 0; }
           const diff = Math.atan2(Math.sin(to - a.yaw), Math.cos(to - a.yaw)), rate = S.turn * (run ? 3.2 : a.hurry ? 1.9 : 1), wr = Math.max(-rate, Math.min(rate, diff * 1.6)) * Math.min(1, a.speed / (S.walk * 0.6) + 0.25);
           a.spin = damp(a.spin || 0, wr, run ? 8 : 3.5, dt);
           want = (run || a.hurry ? S.run : S.walk) * (a.blocked ? 0.6 : Math.max(run ? 0.6 : 0.62, Math.cos(diff)));
           if (a.blocked > 5) { a.target = this.pickTarget(a); a.blocked = 0; }
         }
       }
+      if (a.back > 0) { a.back -= dt; a.t = 0; want = -0.6; a.spin = damp(a.spin || 0, 0, 5, dt); }      // a few steps back from a trough or a fence before it can turn
       if (!want) a.spin = damp(a.spin || 0, 0, 5, dt); a.yaw += (a.spin || 0) * dt; a.speed = damp(a.speed, want, want > a.speed ? 1.8 : 3, dt);
-      if (a.speed > 0.01) {
+      if (Math.abs(a.speed) > 0.01) {
         const nx = a.pos.x + Math.sin(a.yaw) * a.speed * dt, nz = a.pos.z + Math.cos(a.yaw) * a.speed * dt;
-        const f = S.length * 0.42; if (this.ok(nx, nz) && this.colliders.blockTop(nx + Math.sin(a.yaw) * f, nz + Math.cos(a.yaw) * f, 0.3, a.pos.y, 0.25) === -Infinity && !(dp < S.length * 0.5 + 0.45 && Math.cos(Math.atan2(-dx, -dz) - a.yaw) > 0.55)) { a.pos.x = nx; a.pos.z = nz; } else { a.speed = damp(a.speed, 0, 12, dt); if ((a.held = (a.held || 0) + dt) > 0.8) { a.held = 0; a.state = 'idle'; a.t = 0; a.wait = 1.5; a.target = null; } }
+        const f = S.length * 0.42; if (a.speed < 0) { if (this.ok(nx, nz) && this.colliders.blockTop(nx - Math.sin(a.yaw) * (f + 0.3), nz - Math.cos(a.yaw) * (f + 0.3), 0.35, a.pos.y, 0.25) === -Infinity && Math.hypot(pp.x - nx + Math.sin(a.yaw) * f, pp.z - nz + Math.cos(a.yaw) * f) > 0.9) { a.pos.x = nx; a.pos.z = nz; } else { a.back = 0; a.speed = 0; if (a.state === 'walk') { a.state = 'idle'; a.t = 0; a.wait = 2; a.target = null; } } } else if (this.ok(nx, nz) && this.colliders.blockTop(nx + Math.sin(a.yaw) * f, nz + Math.cos(a.yaw) * f, 0.3, a.pos.y, 0.25) === -Infinity && !(dp < S.length * 0.5 + 0.45 && Math.cos(Math.atan2(-dx, -dz) - a.yaw) > 0.55)) { a.pos.x = nx; a.pos.z = nz; } else { a.speed = damp(a.speed, 0, 12, dt); if ((a.held = (a.held || 0) + dt) > 0.8) { a.held = 0; if (a.gait) a.back = 2.4; else { a.state = 'idle'; a.t = 0; a.wait = 1.5; a.target = null; } } }
       }
+      this.stand(a, dt, dCam, env);
+    }
+  }
+
+  // on the ground, leaning with it, and moving as it should for the speed it goes
+  stand(a, dt, dCam) {
+      const S = a.S;
       // ground + slope pitch
       const h = this.terrain.height(a.pos.x, a.pos.z);
       a.pos.y = h;
@@ -229,16 +249,17 @@ export class Animals {
       a.holder.position.copy(a.pos);
       a.holder.rotation.set(a.lean, a.yaw, 0, 'YXZ');
 
-      if (a.sp === 'cow' && dCam < 70 && Math.random() < dt / 45) this.onMoo?.(a, dCam);
+      if ((a.sp === 'cow' || a.sp === 'bison') && dCam < 70 && Math.random() < dt / 45) this.onMoo?.(a, dCam);
       // skip animating far-away animals (but keep them moving)
       const animate = dCam < 160;
       a.holder.visible = dCam < 700; if (a.holder.visible) takesRoom(a.holder, a.height * 0.5, S.length * 0.75 + a.height * 0.6);
-      if (!animate) { if (a.gait) a.gait.stale = true; continue; }
+      if (!animate) { if (a.gait) a.gait.stale = true; return; }
       if (S.clips) {
         let name = a.speed > S.run * 0.7 || (!a.acts.Trot && a.speed > S.walk * 1.6) ? 'Gallop' : a.speed > S.walk * 1.6 ? 'Trot' : a.speed > 0.15 ? 'Walk' : (a.t % 20 < 12 ? 'Eating' : 'Idle');
+        if (S.stride) { if (name === 'Gallop' || name === 'Trot') name = 'Walk'; if (a.speed < 0.15) { a.fly = (a.fly ?? 9) - dt; if (a.fly < 0) a.fly = 8 + this.rnd() * 22; if (a.fly < 1.9) name = 'Shake'; } }
         if (a.rearT && a.speed < 0.3) name = a.rearT > 6.3 ? 'RiseHind' : a.rearT > 3.3 ? 'StandHind' : 'DropHind';
         this.play(a, name, name === 'RiseHind' || name === 'DropHind' ? 0.25 : 0.35);
-        if (a.acts.Walk) a.acts.Walk.timeScale = Math.max(0.5, a.speed / S.walk);
+        if (a.acts.Walk) a.acts.Walk.timeScale = S.stride ? Math.max(0.25, a.speed * a.acts.Walk.getClip().duration / (S.stride * a.scale)) : Math.max(0.5, a.speed / S.walk);
         if (a.acts.Trot) a.acts.Trot.timeScale = Math.max(0.6, a.speed / (S.run * 0.55));
         if (a.acts.Gallop) a.acts.Gallop.timeScale = Math.max(0.6, a.speed / S.run);
         a.mixer.update(dt);
@@ -247,11 +268,39 @@ export class Animals {
         a.mixer.update(dt);
         const walking = a.state !== 'idle';
         a.gait.update(dt, {
-          speed: a.speed, ground: this.ground,
-          graze: walking ? (a.speed < S.walk * 0.5 ? a.graze * 0.3 : 0) : a.lookAt ? 0 : a.graze,
-          look: a.lookAt, lookYaw: walking ? 0 : a.lookYaw,
+          speed: a.drink?.at ? Math.max(a.speed, a.shift || 0) : a.speed, ground: this.ground,      // (the last steps up to the trough are steps)
+          graze: a.drink?.at ? a.drink.s.graze ?? this.basin.graze : walking ? (a.speed < S.walk * 0.5 ? a.graze * 0.3 : 0) : a.lookAt ? 0 : a.graze,
+          look: a.drink?.at ? null : a.lookAt, lookYaw: walking ? 0 : a.lookYaw,
         });
       }
+  }
+
+  // ---- a horse and its water: down to the basin every few minutes, head over the rim, and a good while about it
+  water(a, dt, player, dp) {
+    const B = this.basin, p = player.pos;
+    if (a.called) {
+      a.called -= dt; const d = Math.hypot(p.x - a.pos.x, p.z - a.pos.z); a.petted = true; a.drink = null;
+      if (d < 2.3 || a.called <= 0) { a.called = 0; a.petted = false; a.state = 'idle'; a.t = 0; a.wait = 24; a.hurry = false; if (d < 4) this.onBlow?.(a); return; }
+      a.hurry = d > 7; if (a.state !== 'walk' || (a.re = (a.re || 0) - dt) < 0) { a.re = 0.5; a.state = 'walk'; a.t = 0; a.target = new V(p.x - (p.x - a.pos.x) / d * 1.7, 0, p.z - (p.z - a.pos.z) / d * 1.7); } return;
+    }
+    a.thirst = (a.thirst ?? (a.home.x < 20 ? 24 : 75)) - dt;
+    if (!a.drink && a.thirst < 0 && a.state === 'idle' && dp > S_NEAR) { const free = B.stands.filter((q) => !this.list.some((b) => b !== a && (b.drink?.s === q || Math.hypot(b.pos.x - q.x, b.pos.z - q.z) < 1.6))), s = free.sort((q, r) => Math.hypot(q.ax - a.pos.x, q.az - a.pos.z) - Math.hypot(r.ax - a.pos.x, r.az - a.pos.z))[this.rnd() < 0.3 && free[1] ? 1 : 0]; if (s) { a.drink = { s, leg: 0 }; a.state = 'walk'; a.t = 0; a.hurry = false; a.target = new V(s.ax, 0, s.az); } else a.thirst = 20; }
+    const D = a.drink; if (!D) return; if (a.state === 'flee' || a.hurry) { a.drink = null; a.thirst = 60; return; }
+    if (D.at) { a.state = 'idle'; a.t = 0; D.t -= dt; a.speed = damp(a.speed, 0, 6, dt); { const ex = D.s.x - a.pos.x, ez = D.s.z - a.pos.z, e = Math.hypot(ex, ez), v = Math.min(0.55, e * 1.6), k = e > 0.01 ? Math.min(1, v * dt / e) : 0; a.pos.x += ex * k; a.pos.z += ez * k; a.shift = v > 0.06 ? v : 0; } a.yaw = dampAngle(a.yaw, D.s.yaw, 1.6, dt); if (D.t < D.dur - 1.6 && (D.lap = (D.lap || 0) - dt) < 0) { D.lap = D.s.hay ? 1.1 + this.rnd() * 1.4 : 0.7 + this.rnd() * 0.5; (D.s.hay ? this.onMunch : this.onLap)?.(a, B.at); } if (D.t < 0) { a.drink = null; a.back = 2.6; a.thirst = 150 + this.rnd() * 160; a.wait = 9; this.onBlow?.(a); } return; }
+    // first to a place behind it, then straight in
+    const tx = D.leg ? D.s.x : D.s.ax, tz = D.leg ? D.s.z : D.s.az, d = Math.hypot(tx - a.pos.x, tz - a.pos.z); if (a.state !== 'walk') { a.state = 'walk'; a.t = 0; a.target = new V(tx, 0, tz); } D.all = (D.all || 0) + dt; if (D.all > 55) { a.drink = null; a.thirst = 60; return; }
+    if (!D.leg && d < 2) { D.leg = 1; a.t = 0; a.target = new V(D.s.x + Math.sin(D.s.yaw) * 1.2, 0, D.s.z + Math.cos(D.s.yaw) * 1.2); } else if (D.leg && d < 1.15) { D.at = true; D.t = D.dur = 13 + this.rnd() * 9; }
+  }
+  call(p) { let b = null, bd = 120; for (const a of this.list) if (a.sp === 'horse' && !a.ridden) { const d = a.pos.distanceTo(p); if (d < bd) { bd = d; b = a; } } if (b) b.called = 30; return b; }
+
+  // ---- with somebody up: it goes where it is asked (ride.js gives want and turn), but not into trees, water or cows
+  ride(a, dt) {
+    const S = a.S, R = a.ridden, go = R.want; a.state = go > 0.1 ? 'walk' : 'idle'; a.t = 0; a.lookAt = null; a.graze = R.graze ? 1 : 0;
+    a.spin = damp(a.spin || 0, R.turn * (a.speed < 0.5 ? 0.9 : 1.5 - 0.6 * Math.min(1, a.speed / 7)), 4, dt); a.yaw += a.spin * dt; a.speed = damp(a.speed, go, go > a.speed ? 0.95 : 1.7, dt); if (a.speed < 0.02) a.speed = 0;
+    if (a.speed > 0) {
+      const at = (y, d) => { const x = a.pos.x + Math.sin(y) * d, z = a.pos.z + Math.cos(y) * d; return this.colliders.blockTop(x, z, 0.42, this.terrain.height(x, z), 0.25) === -Infinity && !this.crowded(a, x, z) && this.terrain.height(x, z) > WATER_LEVEL - 0.35 && Math.abs(this.terrain.height(x, z) - this.terrain.height(a.pos.x, a.pos.z)) < d * 0.95; }, f = S.length * 0.5;
+      R.held = false; if (!at(a.yaw, f + a.speed * 0.35)) { const l = at(a.yaw + 0.55, f + 0.7), r = at(a.yaw - 0.55, f + 0.7); if (l !== r) a.yaw += (l ? 1 : -1) * dt * 1.5; if (!at(a.yaw, f + 0.25)) { R.held = true; a.speed = damp(a.speed, 0, 9, dt); } else a.speed = damp(a.speed, 1.2, 3, dt); }
+      if (!R.held) { a.pos.x += Math.sin(a.yaw) * a.speed * dt; a.pos.z += Math.cos(a.yaw) * a.speed * dt; }
     }
   }
 }

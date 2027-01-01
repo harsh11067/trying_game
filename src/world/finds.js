@@ -2,30 +2,31 @@
 //   a grain mill below grandmother's house. A spring up the slope runs down a bamboo flume on trestles and falls on the wheel; the wheel
 //     turns the lantern gear and the gear the stone. Its sluice can be shut, and then the wheel runs down as a heavy thing does
 //   a well at the first farmhouse, with a bucket to let down and wind up
+//   a stone basin in the horses' meadow, carved by somebody who had seen the world: a face on the pillar, and water from its mouth
 //   an old bare tree by itself on the knoll beside the way to the cove
 // and pale moths (ōmizuao) that come to the lanterns on warm nights.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { grain } from '../render/aged.js';
-import { Dress } from './treehome.js';
+import { Dress, lay } from './treehome.js';
 import { houseAt, CABINS, WATER_LEVEL } from './layout.js';
 import { damp, clamp } from '../core/noise.js';
 
 const B = import.meta.env.BASE_URL, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), I = new THREE.Matrix4();
-export const MILL_AT = { x: 79, z: -222, down: 0.19 }, WELL_AT = (() => { const [x, z] = houseAt(CABINS[0], -5.8, 4.4); return { x, z, yaw: CABINS[0].yaw + 0.4 }; })(), OLD_TREE = { x: -14, z: 156, yaw: 2.2, s: 1.18 };
+export const MILL_AT = { x: 79, z: -222, down: 0.19 }, WELL_AT = (() => { const [x, z] = houseAt(CABINS[0], -5.8, 4.4); return { x, z, yaw: CABINS[0].yaw + 0.4 }; })(), BASIN_AT = { x: 21, z: 121.5, yaw: 0.5 }, OLD_TREE = { x: -14, z: 156, yaw: 2.2, s: 1.18 };
 const SPOUT = V(-1.1 * 2.15, 3.2, -0.63 * 2.15), AXLE = V(0.112, 1.505, 0), STONE = V(0.0516, 0, -0.026), FLOOR = 0.12;
 
 // running water on a strip: streaks that slide along it, torn at the edges where it falls. u across, v along (metres)
-function stream(env, { fall = 0, speed = 1.4 } = {}) {
-  const m = new THREE.MeshStandardMaterial({ color: fall ? '#cfdadc' : '#5d7274', roughness: 0.12, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: fall ? 0.72 : 0.8 }); m.userData.noAge = m.userData.noWeather = true;
-  const U = m.userData.u = { uT: { value: 0 }, uK: { value: 1 } }; m.customProgramCacheKey = () => 'mill-water' + fall;
+function stream(env, { fall = 0, speed = 1.4, soft = 0 } = {}) {      // soft 1: a rill over open ground, its edge ragged; 2: the wet earth either side of it
+  const m = new THREE.MeshStandardMaterial({ color: fall ? '#33474a' : '#12201f', roughness: fall ? 0.16 : 0.06, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: fall ? 0.82 : 0.93 }); m.userData.noAge = m.userData.noWeather = true;
+  const U = m.userData.u = { uT: { value: 0 }, uK: { value: 1 } }; m.customProgramCacheKey = () => 'mill-water' + fall + '-' + soft; if (soft) m.polygonOffset = true, m.polygonOffsetFactor = -soft, m.polygonOffsetUnits = -4; if (soft === 2) { m.color.set('#1c1710'); m.roughness = 0.42; }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = uv;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 vW; uniform float uT, uK; float wh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
       float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(wh(i), wh(i+vec2(1,0)), f.x), mix(wh(i+vec2(0,1)), wh(i+vec2(1,1)), f.x), f.y); }`)
       .replace('#include <opaque_fragment>', `float wv = vW.y - uT * ${speed.toFixed(2)}, a1 = wn(vec2(vW.x * 9.0, wv * ${fall ? '2.2' : '5.0'})), a2 = wn(vec2(vW.x * 23.0 + 7.0, wv * ${fall ? '5.0' : '11.0'})), wl = a1 * 0.6 + a2 * 0.4, ed = smoothstep(0.0, 0.22, vW.x) * smoothstep(1.0, 0.78, vW.x);
-      outgoingLight *= 0.72 + ${fall ? '0.75' : '0.5'} * smoothstep(0.45, 0.8, wl); diffuseColor.a *= uK * ${fall ? 'ed * (0.35 + 0.65 * smoothstep(0.28, 0.6, wl + 0.12 * ed))' : '(0.75 + 0.25 * wl)'};\n#include <opaque_fragment>`);
+      outgoingLight *= 0.7 + ${fall ? '2.1' : '0.9'} * smoothstep(${fall ? '0.62, 0.86' : '0.66, 0.9'}, wl); diffuseColor.a *= uK * ${fall ? 'ed * (0.35 + 0.65 * smoothstep(0.28, 0.6, wl + 0.12 * ed))' : '(0.75 + 0.25 * wl)'};${soft ? `\n{ float rg = wn(vec2(vW.y * 2.1, vW.x * 1.5 + 3.0)) * 0.6 + wn(vec2(vW.y * 6.3, vW.x * 4.0)) * 0.4, e2 = min(vW.x, 1.0 - vW.x) * 2.0; diffuseColor.a *= ${soft === 2 ? '0.72 * smoothstep(0.02, 0.75, e2 + (rg - 0.5) * 0.7)' : 'smoothstep(0.12, 0.42, e2 + (rg - 0.5) * 0.75)'}; }` : ''}\n#include <opaque_fragment>`);
   };
   return m;
 }
@@ -33,7 +34,7 @@ function strip(P, w, side) { const n = P.length, p = [], u = [], ix = []; let L 
 
 export class Finds {
   constructor(app, loader) { this.app = app; this.loader = loader; this.group = new THREE.Group(); this.group.name = 'finds'; app.scene.add(this.group); this.spots = {}; this.w = 0.9; this.open = 1; this.turn = 0; this.t = 0; }
-  async load() { await Promise.all(['mill', 'well', 'tree', 'moth'].map((n) => this[n]().catch((e) => console.warn(`the ${n} did not load`, e)))); return this; }
+  async load() { await Promise.all(['mill', 'well', 'tree', 'basin', 'moth'].map((n) => this[n]().catch((e) => console.warn(`the ${n} did not load`, e)))); await this.corner().catch((e) => console.warn('the horses’ corner did not load', e)); return this; }
   async glb(n) { const s = (await this.loader.loadAsync(`${B}models/find_${n}.glb`)).scene; s.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const m = o.material; m.envMapIntensity = 0.6; for (const t of [m.map, m.normalMap]) if (t) t.anisotropy = 4; } }); return s; }
   // a plain body in one of the house's materials
   piece(D, key, geos) { const g = geos.length > 1 ? mergeGeometries(geos) : geos[0]; if (!g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(0.92), 3)); const m = D.of(key); if (m.userData.grain) grain(g, I); const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; o.name = 'find-' + key; return o; }
@@ -70,7 +71,9 @@ export class Finds {
     const lip = loc(-0.42, -0.035), hit = V(-0.02 * 2.15, 1.42 * 2.15, SPOUT.z), arc = (a, b, drop, n = 9) => Array.from({ length: n }, (_, i) => { const f = i / (n - 1); return V(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f * f - drop * 0 * f, a.z + (b.z - a.z) * f); });
     // out of the flume into the model's own spout, over the wheel, off it on the far side, along the trough and away
     add(strip([lip, V(-1.0, 3.18, SPOUT.z), hit], 0.13, Z), run1); this.falls = [add(strip(arc(hit, V(0.42, 2.72, SPOUT.z), 0), 0.17, Z), fall), add(strip(arc(V(1.36, 1.75, SPOUT.z), V(1.62, 0.34, SPOUT.z), 0), 0.3, Z), fall), add(strip(arc(V(1.18, 1.05, SPOUT.z + 0.1), V(1.36, 0.3, SPOUT.z + 0.1), 0), 0.2, Z), fall)]; add(strip([V(0.62, 0.27, SPOUT.z), V(2.34, 0.17, SPOUT.z)], 0.2, Z), run1);
-    const out = V(2.36, 0.16, SPOUT.z), oq = W(3.0, 0, SPOUT.z), og = H(oq.x, oq.z) - G.position.y; add(strip(arc(out, V(2.72, Math.max(og, WATER_LEVEL - G.position.y) + 0.02, SPOUT.z), 0), 0.2, Z), fall); const rill = []; for (let d = 2.7; d < 14; d += 0.4) { const q = W(d, 0, SPOUT.z + Math.sin(d * 1.3) * 0.12), g = H(q.x, q.z); if (g < WATER_LEVEL - 0.05) break; rill.push(V(d, g - G.position.y + 0.035, SPOUT.z + Math.sin(d * 1.3) * 0.12)); } if (rill.length > 1) add(strip(rill, 0.42, Z), run1);
+    const out = V(2.36, 0.16, SPOUT.z), oq = W(3.0, 0, SPOUT.z), og = H(oq.x, oq.z) - G.position.y; add(strip(arc(out, V(2.72, Math.max(og, WATER_LEVEL - G.position.y) + 0.02, SPOUT.z), 0), 0.2, Z), fall); const rill = []; for (let d = 2.7; d < 14; d += 0.4) { const q = W(d, 0, SPOUT.z + Math.sin(d * 1.3) * 0.12), g = H(q.x, q.z); if (g < WATER_LEVEL - 0.05) break; rill.push(V(d, g - G.position.y + 0.035, SPOUT.z + Math.sin(d * 1.3) * 0.12)); } if (rill.length > 1) {
+      // it has worn itself a bed: dark wet earth, and the stones it could not carry
+      const soil = add(strip(rill.map((p) => p.clone().setY(p.y - 0.012)), 1.25, Z), stream(app.env, { soft: 2, speed: 0 })); soil.renderOrder = 2; add(strip(rill, 0.52, Z), this.rill = stream(app.env, { soft: 1, speed: 0.9 })); this.rill.envMapIntensity = run1.envMapIntensity = 0.3; this.rill.roughness = 0.16; const st = []; for (let i = 0; i < rill.length * 5; i++) { const k = rnd() * (rill.length - 1), a = rill[Math.floor(k)], s = rnd() < 0.5 ? -1 : 1, off = s * (0.2 + 0.34 * rnd() ** 1.5); st.push(this.rock(a.x + rnd() * 0.4, a.y - 0.035, a.z + off, 0.035 + 0.075 * rnd() ** 2, 0.5)); } G.add(this.piece(D, 'RiverStone', st)); }
     this.mouth = W(2.8, og, SPOUT.z); this.splashAt = [W(0.45, 2.7, SPOUT.z), W(1.6, 0.35, SPOUT.z)];
     // ---- what is solid of it
     const y = G.position.y, box = (lx, lz, hx, hz, a, b, tag = 'mill') => { const p = W(lx, 0, lz); C.addBox(p.x, p.z, hx, hz, ry, tag, y + a, y + b); }; C.addSurface(W(-0.35, 0, 0).x, W(-0.35, 0, 0).z, 1.95, 2.15, ry, () => y + 0.0, 'steps');
@@ -88,6 +91,45 @@ export class Finds {
     const dark = new THREE.Mesh(new THREE.CircleGeometry(0.46, 24).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#0c1413', roughness: 0.04 })); dark.position.set(0, 0.06, 0); dark.material.userData.noAge = dark.material.userData.noWeather = true; G.add(dark);
     this.beam = V(0, 1.31, 0); this.drop = 0.5; this.dropTo = 0.5; app.colliders.addCircle(x, z, 0.72, 'well', y - 1, y + 0.62); for (const a of [-1, 1]) for (const b of [-1, 1]) { const p = W(a * 1.13, 0, b * 0.5); app.colliders.addCircle(p.x, p.z, 0.13, 'post', y - 1, y + 2.4); }
     const f = W(0, 0, 1.02); f.y = H(f.x, f.z); this.spots.well = { at: f, yaw: yaw + Math.PI }; this.wellAt = W(0, 0.5, 0);
+  }
+
+  // ---- the basin the horses drink from
+  async basin() {
+    const { app } = this, H = (x, z) => app.terrain.height(x, z), { x, z, yaw } = BASIN_AT, src = await this.glb('basin'), G = this.basinG = new THREE.Group(), cs = Math.cos(yaw), sn = Math.sin(yaw); let y = -99; for (const a of [-0.7, 0, 0.7]) for (const b of [-0.75, 0, 0.75]) y = Math.max(y, H(x + a * cs + b * sn, z - a * sn + b * cs)); y -= 0.05;
+    G.position.set(x, y, z); G.rotation.y = yaw; G.add(src); this.group.add(G); const W = (lx, ly, lz) => V(x + lx * cs + lz * sn, y + ly, z - lx * sn + lz * cs); this.basinW = W; src.traverse((o) => { if (o.isMesh) { o.material.color.setRGB(1.9, 1.62, 1.28); o.material.roughness = 0.94; o.material.normalScale?.setScalar(0.55); if (/Core/.test(o.name)) o.visible = false; } });
+    const D = this.D3 = new Dress({ damp: 0.6, floor: 0, ceil: 2, dust: 0.1 }), R = this.rnd, st = [], T = this.basinTop = 0.665;
+    // field stones set round its foot, and a paved lip where the hooves would churn the ground to mud
+    for (let i = 0; i < 26; i++) { const a = i / 26 * 6.283, e = 0.86 + 0.1 * R(), q = Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))), lx = Math.cos(a) / q * e, lz = Math.sin(a) / q * e, w = W(lx, 0, lz); st.push(this.rock(lx, H(w.x, w.z) - y + 0.015, lz, 0.13 + R() * 0.08, 0.42)); }
+    for (let i = 0; i < 46; i++) { const a = R() * 6.283, e = 1.12 + 0.75 * R() ** 1.4, lx = Math.cos(a) * e * 1.05, lz = Math.sin(a) * e, w = W(lx, 0, lz); st.push(this.rock(lx, H(w.x, w.z) - y - 0.022, lz, 0.1 + R() * 0.13, 0.3)); } G.add(this.piece(D, 'RiverStone', st));
+    // what the old mason hid against a wall is hewn smooth here: slabs behind the carved faces
+    const slab = (x0, x1, z0, z1) => { const g = new THREE.BoxGeometry(x1 - x0, 1.06, z1 - z0, 5, 6, 5); g.translate((x0 + x1) / 2, 0.245, (z0 + z1) / 2); const P = g.attributes.position, c = new Float32Array(P.count * 3); for (let i = 0; i < P.count; i++) { const px = P.getX(i), py = P.getY(i), pz = P.getZ(i), w = 0.9 + 0.22 * Math.sin(px * 9 + py * 5) * Math.sin(pz * 8 - py * 7); P.setXYZ(i, px + 0.006 * Math.sin(py * 23 + pz * 9), py, pz + 0.006 * Math.sin(py * 19 + px * 11)); const k = w * (0.78 + 0.34 * Math.min(1, Math.max(0, py / 0.5))); c.set([k * 1.12, k * 1.08, k * 0.98], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); return g; };
+    G.add(this.piece(D, 'RiverStone', [slab(-0.64, -0.5, -0.745, 0.735), slab(0.5, 0.64, -0.745, 0.735), slab(-0.5, 0.5, -0.745, -0.605), slab(-0.5, 0.5, 0.595, 0.735)]));
+    // the water: dark, full to just under the rim, always moving a little under the jet
+    const U = this.basinU = { uT: { value: 0 }, uJ: { value: new THREE.Vector2(0.14, 0) } }, m = new THREE.MeshStandardMaterial({ color: '#131f1d', roughness: 0.05, metalness: 0 }); m.userData.noAge = m.userData.noWeather = true; m.customProgramCacheKey = () => 'basin-water';
+    m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB = position.xz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vB; uniform float uT; uniform vec2 uJ;').replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec2 d = vB - uJ; float r = length(d) + 1e-4, a = exp(-r * 5.5) * smoothstep(0.0, 0.05, r); vec2 g = d / r * (cos(r * 62.0 - uT * 11.0) + 0.5 * cos(r * 41.0 - uT * 7.7 + d.x * 9.0)) * a * 0.12 + vec2(sin(vB.y * 31.0 + uT * 2.3), cos(vB.x * 27.0 - uT * 1.9)) * 0.018;
+          normal = normalize(normal + mat3(viewMatrix) * vec3(-g.x, 0.0, -g.y)); diffuseColor.rgb += vec3(0.16, 0.18, 0.18) * smoothstep(0.1, 0.0, r) * (0.6 + 0.4 * sin(uT * 23.0)); }`); };
+    const wg = new THREE.PlaneGeometry(1.0, 1.1, 1, 1).rotateX(-Math.PI / 2); wg.translate(-0.03, T, 0.0); const wat = new THREE.Mesh(wg, m); wat.name = 'basin-water'; wat.receiveShadow = true; G.add(wat);
+    // out of the stone mouth in a thin cord that breaks up as it falls
+    const jet = this.jet = stream(app.env, { fall: 1, speed: 1.7 }); jet.side = THREE.DoubleSide; const from = V(0.41, 1.0, 0), to = V(0.14, T, 0), P = Array.from({ length: 9 }, (_, i) => { const f = i / 8; return V(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f * f, 0); }); for (const a of [V(0, 0, 1), V(0.5, 0, 0.5)]) { const o = new THREE.Mesh(strip(P, 0.026, a), jet); o.renderOrder = 3; o.name = 'basin-jet'; G.add(o); }
+    app.colliders.addBox(x, z, 0.74, 0.8, yaw, 'basin', y - 1, y + 0.8); { const p = W(0.5, 0, 0); app.colliders.addBox(p.x, p.z, 0.13, 0.17, yaw, 'basin', y - 1, y + 1.3); }
+    this.basinAt = W(0, T, 0); this.basinMouth = W(0.2, 0.8, 0); { const f = W(-0.1, 0, -1.16); f.y = H(f.x, f.z); this.spots.basin = { at: f, yaw }; }
+    // where a horse stands to drink: in front of it, and at the one side (he washes at the other)
+    const A = app.animals; if (A) A.basin = { at: this.basinAt, graze: 0.52, stands: [[-1, 0], [0, 1]].map(([a, b]) => { const s = W(a * (a ? 0.74 + 1.12 : 0), 0, b * (b ? 0.8 + 1.12 : 0)), q = W(a * 4.2, 0, b * 4.2); return { x: s.x, z: s.z, ax: q.x, az: q.z, yaw: Math.atan2(x - s.x, z - s.z) }; }) };
+  }
+
+  // ---- the horses' corner round the basin, and what the miller left standing about (Blender: work/blender/stable.py)
+  async corner() {
+    const { app } = this, C = app.colliders, H = (x, z) => app.terrain.height(x, z), src = (await this.loader.loadAsync(`${B}models/stable.glb`)).scene, D = this.D4 = new Dress({ damp: 0.3, floor: 0, ceil: 2.4, dust: 0.2, runs: 0.2 }), all = this.cornerG = []; { const s = new THREE.MeshStandardMaterial({ color: '#cdbdad', roughness: 0.5, vertexColors: true }); s.userData.noAge = true; s.userData.key = 'Salt'; D.m.set('Salt', s); for (const [k, c] of [['Hay', '#b5974c'], ['HayPale', '#d6bf7e'], ['HayDark', '#4d3d1c']]) { const h = new THREE.MeshStandardMaterial({ color: c, roughness: 0.86, vertexColors: true }); h.userData.noAge = true; h.userData.key = k; D.m.set(k, h); } }
+    const put = (names, x, z, yaw, sink = 0) => { const g = new THREE.Group(), y = H(x, z) - sink; g.position.set(x, y, z); g.rotation.y = yaw; g.name = 'corner-' + names[0]; lay(src, names, D, g, { name: names[0] + '-' }); this.group.add(g); all.push(g); return { g, y, at: (lx, lz) => [x + lx * Math.cos(yaw) + lz * Math.sin(yaw), z - lx * Math.sin(yaw) + lz * Math.cos(yaw)] }; };
+    const { yaw } = BASIN_AT, W = (lx, lz) => { const p = this.basinW(lx, 0, lz); return [p.x, p.z]; };
+    { const q = put(['SC_Rail'], ...W(4.6, -0.4), yaw + Math.PI / 2); for (const s of [-1.6, 1.6]) C.addCircle(...q.at(s, 0), 0.13, 'post', q.y - 1, q.y + 1.2); C.addBox(...q.at(0, 0.08), 2, 0.09, yaw + Math.PI / 2, 'rail', q.y + 0.85, q.y + 1.1); }
+    { const q = put(['SC_Saddle'], ...W(4.1, 3.0), yaw + 0.5); C.addBox(...q.at(0, 0), 0.52, 0.3, yaw + 0.5, 'saddle', q.y - 1, q.y + 1.15); }
+    { const q = put(['SC_Bits'], ...W(1.55, -1.75), yaw + 0.3); C.addCircle(...q.at(0.15, 0.07), 0.3, 'bucket', q.y - 1, q.y + 0.28); }
+    { const q = put(['SC_Salt'], ...W(-3.6, -3.4), 0.7); C.addCircle(...q.at(0, 0), 0.14, 'post', q.y - 1, q.y + 0.75); }
+    { const a = yaw + 0.35, q = put(['SC_Rack', 'SC_Hay'], ...W(-0.4, -6.4), a); C.addBox(...q.at(0, 0), 1.05, 0.5, a, 'rack', q.y - 1, q.y + 1.3); this.rackAt = V(q.g.position.x, q.y + 1.1, q.g.position.z);
+      const A = app.animals; if (A?.basin) for (const s of [-1, 1]) { const [x, z] = q.at(s * 0.25, s * 1.78), [ax, az] = q.at(s * 0.4, s * 3.5); A.basin.stands.push({ x, z, ax, az, yaw: Math.atan2(q.g.position.x - x, q.g.position.z - z), graze: 0.2, hay: true }); } }
+    if (this.millW) { const { x, z } = MILL_AT; let q = put(['ML_Sacks'], x - 3.5, z + 2.1, 0.5); C.addCircle(...q.at(0.2, 0.1), 0.45, 'sacks', q.y - 1, q.y + 0.6); q = put(['ML_Tools'], x - 2.75, z + 3.2, -0.4); }
   }
 
   async tree() {
@@ -110,9 +152,10 @@ export class Finds {
     this.t += dt; const { app } = this;
     if (this.millG) {
       const d = cam.distanceTo(this.millG.position), froze = env.snowCover > 0.75 ? 0 : 1, want = this.open * froze * 0.95; this.w = damp(this.w, want, want > this.w ? 0.55 : 0.4, dt); if (this.w < 0.004 && !want) this.w = 0; this.turn += this.w * dt; this.flow = damp(this.flow ?? 1, this.open * froze, 1.6, dt);
-      if (d < 170) { this.wheel.rotation.z = -this.turn; this.gear.rotation.y = this.stone.rotation.y = -this.turn * 0.72; for (const m of [this.run1, this.fall]) { m.userData.u.uT.value = this.t % 300; } this.fall.userData.u.uK.value = this.flow; this.fall.visible = this.flow > 0.02; }
+      if (d < 170) { this.wheel.rotation.z = -this.turn; this.gear.rotation.y = this.stone.rotation.y = -this.turn * 0.72; for (const m of [this.run1, this.fall, this.rill]) { if (m) m.userData.u.uT.value = this.t % 300; } this.fall.userData.u.uK.value = this.flow; this.fall.visible = this.flow > 0.02; }
       if (d < 40 && this.flow > 0.3 && (this.spray = (this.spray || 0) - dt) < 0) { this.spray = 0.1; const s = this.splashAt[Math.random() < 0.35 ? 0 : 1]; app.kick?.burst?.('water', s.x + (Math.random() - 0.5) * 0.2, s.y, s.z + (Math.random() - 0.5) * 0.2, Math.sin(MILL_AT.down), Math.cos(MILL_AT.down), 0.9, 0.25); }
     }
+    if (this.basinU && cam.distanceToSquared(this.basinG.position) < 6400) { const froze = env.snowCover > 0.85; this.basinU.uT.value = this.jet.userData.u.uT.value = this.t % 300; this.jet.userData.u.uK.value = froze ? 0 : 1; if (!froze && (this.bs = (this.bs || 0) - dt) < 0 && cam.distanceToSquared(this.basinG.position) < 400) { this.bs = 0.22; const s = this.basinW(0.14, this.basinTop + 0.01, 0); app.kick?.burst?.('water', s.x, s.y, s.z, Math.random() - 0.5, Math.random() - 0.5, 0.35, 0.1); } }
     if (this.bucket) { const v = clamp((this.dropTo - this.drop) * 3, -0.62, 1.7); this.drop += v * dt; this.bucket.position.set(this.beam.x, this.beam.y - this.drop, this.beam.z); this.bucket.rotation.y = this.drop * 1.3; this.bucket.rotation.z = 0.05 * Math.sin(this.t * 2.2) * Math.min(1, Math.abs(v)); this.rope.position.copy(this.beam); this.rope.scale.y = Math.max(0.05, this.drop - 0.25); }
     if (this.moths) this.fly(dt, env, cam);
   }

@@ -46,7 +46,7 @@ export class Orchard {
       const s = 0.85 + rnd() * 0.25;
       const t = makeBlossomTree(500 + i, {
         trunkLen: 1.6 * s, trunkRad: 0.16 * s, maxDepth: 4, trunkSplits: 3, lenRatio: 0.7, radRatio: 0.6,
-        spread: [0.75, 0.8, 0.85, 0.9], cardsPerTip: 4, cardSize: 1.25 * s, cardSpread: 0.75 * s, barkColor: '#5b4535', wobble: 0.4,
+        spread: [0.75, 0.8, 0.85, 0.9], cardsPerTip: 11, cardSize: 0.72 * s, cardSpread: 0.78 * s, barkColor: '#5b4535', wobble: 0.4,
       });
       const y = terrain.height(o.x, o.z);
       t.group.position.set(o.x, y, o.z);

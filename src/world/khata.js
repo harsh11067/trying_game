@@ -75,8 +75,8 @@ export class Khata {
     const F = (f) => f + YAW;
     this.spots = {
       home: P(0.6, FLOOR, 0.6), front: P(-1.46, 0, 4.4), yard: P(-1.5, -0.4, 7.2), terrace: P(7.2, 0, -0.85),
-      table: { seat: P(2.75, FLOOR + 0.47, 0.44), facing: F(0.12), approach: P(2.1, FLOOR, 0.35), shot: { pos: P(0.9, 1.9, -0.9), look: P(3.3, 0.95, 1.5), fov: 52 } },
-      settle: { seat: P(2.6, FLOOR + 0.46, -2.5), facing: F(0), approach: P(2.6, FLOOR, -1.75), shot: { pos: P(4.9, 1.75, 0.4), look: P(1.6, 0.95, -2.2), fov: 54 } },
+      table: { seat: P(2.75, FLOOR + 0.535, 0.44), facing: F(0.12), approach: P(2.1, FLOOR, 0.35), shot: { pos: P(0.9, 1.9, -0.9), look: P(3.3, 0.95, 1.5), fov: 52 } },
+      settle: { back: 0.4, seat: P(2.6, FLOOR + 0.612, -2.58), facing: F(0), approach: P(2.6, FLOOR, -1.75), shot: { pos: P(4.9, 1.75, 0.4), look: P(1.6, 0.95, -2.2), fov: 54 } },
       bench: { seat: P(7.98, 0.53, -0.55), facing: F(Math.PI / 2), approach: P(7.35, 0, -0.5), shot: { pos: P(5.0 + 1.75, 2.0, 2.2), look: P(9.2, 0.9, -1.4), fov: 55 } },
       wheel: P(1.45, FLOOR, 1.0), stove: P(-1.75, FLOOR, -0.35),
       bed: { side: P(-4.6, FLOOR, -1.6), root: P(-5.42, FLOOR + 0.47, -0.92), yaw: F(0), shot: { pos: P(-3.35, 1.9, 0.9), look: P(-5.4, 0.7, -1.7), fov: 54 } },

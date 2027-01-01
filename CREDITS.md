@@ -1,6 +1,6 @@
 # Credits
 
-Yūgure is a personal, non-commercial project. This file lists every third-party asset in it. The
+Yūgure is a personal project, free to play (the store page may take donations). This file lists every third-party asset in it. The
 same list appears in the game: press **B** for About. The list lives in `src/data/credits.js`, so add
 an entry there and here whenever a new asset goes in.
 
@@ -9,12 +9,12 @@ an entry there and here whenever a new asset goes in.
 | Asset | Author | Licence | Notes |
 |---|---|---|---|
 | Realistic cow | iRahulRajput | CC-BY 4.0 | Sketchfab. Animated with the model's own clips, plus procedural leg bones in code |
-| Painted horse (rigged) | **Not yet confirmed** | **Unknown** | From a Sketchfab download. The archive did not include the author's name or licence. See open questions |
+| Painted horse (rigged) | kenchoo ("Horse") | CC-BY | <https://sketchfab.com/3d-models/041e84c8a0c34944a38b948a2c58fc0f>. Modified: rigged to this project’s own gait, textures packed |
 | Deer & Stag (animated) | Quaternius | CC0 | From the Ultimate Animated Animals pack |
 | Cowboy (player character) | cowboy.zip you supplied ("Perso", made in Blender, French texture names), author unknown | unconfirmed | No rig in the original: a Mixamo-style skeleton, region-gated skin weights and 1–2K textures were added in Blender. The procedural gait drives it through `src/actors/retarget.js` |
 | Cowboy motions (22 clips) | Adobe Mixamo: its auto-rig of the cowboy plus 22 animations, which you downloaded as FBX | Mixamo terms of use (royalty-free in projects; the raw files may not be redistributed on their own) | `work/build_motions.mjs` turns them into `public/models/cowboy_anim.glb`; `src/actors/rig.js` blends them over the procedural gait |
-| Black bear (animated) | Sketchfab upload "Bear Animated (cel shading)", author unknown | unconfirmed | Converted to glTF with its walk/run/idle clips, decimated and given 1K textures in Blender |
-| Hummingbird (flying) | Sketchfab upload "Flying hummingbird", author unknown | unconfirmed | Converted and decimated in Blender; hovers at the blossom and orchard trees in spring and summer |
+| Black bear (animated) | WildMesh_3D ("Bear Animated Cel Shading 3D Model") | CC-BY | <https://sketchfab.com/3d-models/3befd34f44924848a75c3217c0bf3d3e>. Modified: converted to glTF with its walk/run/idle clips, decimated and given 1K textures in Blender |
+| Hummingbird (flying) | upierce (jackie glade) ("Flying Hummingbird") | CC-BY | <https://sketchfab.com/3d-models/4c308142b6e146e892582b9c6025a92d>. Modified: converted and decimated in Blender; hovers at the blossom and orchard trees in spring and summer |
 | Grey heron | Made for this project | — | Modelled and rigged in Blender (`work/blender/heron_build.py`) |
 | Treehouse room: furniture, lining, stove, hearth, curtains… with baked occlusion and detail textures | Made for this project | — | Modelled by script in Unreal Engine 5.9 with Geometry Script (`work/unreal/`), exported to glTF; Unreal baked the occlusion maps and rendered the grain, weave and quilt textures from procedural material graphs. No Epic or Fab content. The painting on the wall is your image "Cozy Japanese Countryside at Sunset" |
 | The lantern works (brick mill, machines, roof, yard), with baked occlusion and brick and concrete textures | Made for this project | — | Modelled by script in Unreal Engine 5.9 with Geometry Script (`work/unreal/factory.py`), exported to glTF. No Epic or Fab content |
@@ -27,15 +27,19 @@ an entry there and here whenever a new asset goes in.
 | The old bare tree on the knoll ("Winter Old Tree 150k 3d model free") | iGauravRajput | CC-BY | <https://sketchfab.com/3d-models/fe66688cc59146ffb10390a8df406e81>. Modified: simplified, textures packed |
 | Moths at the lanterns ("Lunamoth - Stylized animated model") | Meleagors | CC-BY | <https://sketchfab.com/3d-models/c28c7a2239c743b58e3ce55d0ad5eaeb>. Modified: simplified; the wing beat is this project's own |
 | The treehouse from outside: braces, lookout, ladder, hoist, wisteria, swing; the lighthouse's doors | Made for this project | — | Modelled by script in Blender 5.3 (`work/blender/treehouse_out.py`, `lh_doors.py`) |
-| Boulders, wildflower atlas | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Pieces cut from the diorama in Blender. The boulders were subdivided and displaced |
-| Big old tree | Sketchfab upload "Low poly big old tree", author unknown | unconfirmed | Trunk decimated from 28.5k to 4.2k triangles in Blender. The leaf cards are recoloured by season in the shader |
-| Ponderosa pines | Sketchfab upload "Pine forest at sunset", author unknown (trees made with Florasynth) | unconfirmed | Three mature trees and two young ones were taken from the stand. Their branches were decimated in Blender |
-| Photo grass clumps (field grass, sedges, rushes) | Sketchfab upload "DAE Diorama – Forest Loner", author unknown (the source file credits "Do Tat Dat") | unconfirmed | Its grass sprite atlas, recombined with the opacity map into `public/textures/grass_atlas.webp` (`work/build_grass_atlas.py`) and re-tinted per season in the shader |
-| Grass blades, strands and lush ground texture | Sketchfab upload "Pine forest at sunset", author unknown | unconfirmed | Blade textures packed into the same atlas; its grass photo is tiled (anti-tiling, re-tinted) under the meadows as `public/textures/grass_ground.jpg` |
-| Grandma’s house: the building, tower, boat, boat shed, terrace and garden | "DAE Diorama – Grandma’s House" download you supplied. The files inside are named `1GGP04_Kosik_Artem_Diorama_ma`, so the author is probably Artem Kosik | **unconfirmed** | Taken apart in Blender (`work/blender/khata.py`): real walls, floors, doors that swing, two rooms, a clay stove, and the boat made rowable. Packed by `work/khata_pack.mjs` |
-| Birch, beech, oak, poplar, willow, pine, hazel and thicket | "Gravel rally tree pack – 27 trees, 3 seasons" download you supplied, author unknown (no licence file inside) | **unconfirmed** | `work/rally_pack.mjs` makes one piece of each tree, turns the leaf normals outward and keeps only light and dark; the season colours them in the shader |
-| The East Indiaman out at sea | "Dutch VOC ship" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Simplified and repacked by `work/new_pack.mjs`; sails far out beyond the lighthouse |
-| The arched bridge to the islet | "Japanese bridge" download you supplied, author unknown (no licence file inside) | **unconfirmed** | Its shape, dressed in Poly Haven's scanned planks and beams; `src/world/bridge.js` |
+| The bison in the meadow ("Animated Free Bison") | AneesAnimates | CC-BY | Sketchfab. Modified: simplified, recoloured (`work/blender/beasts.py`) |
+| The macaws ("Parrot") | sdpm | CC-BY | <https://sketchfab.com/3d-models/eedf3a271ae742129282ff74ab8603f9>. Modified: simplified, one of them recoloured. The skeleton, the feathered wings and all movement are this project's own (`work/blender/macaw.py`, `src/actors/parrots.js`) |
+| The horses' stone basin ("Pompeii Fountain I 4 15") | artfletch | CC-BY | <https://sketchfab.com/3d-models/4a7388b8d00d41f8a021fb90640c001e>. Modified: simplified, recoloured (`work/blender/beasts.py`); the water is this project's own |
+| The horses' corner (rail, hay rack, saddle, buckets, salt) and the miller's sacks and tools | Made for this project | — | Modelled by script in Blender 5.3 (`work/blender/stable.py`) |
+| Boulders, wildflower atlas | dotatdat80 ("DAE Diorama - FOREST LONER") | CC-BY | <https://sketchfab.com/3d-models/a0430ad032f6431ba4bc346acfe69903>. Modified: pieces cut from the diorama in Blender. The boulders were subdivided and displaced |
+| Big old tree | iGauravRajput ("Low poly big old tree 3d model free") | CC-BY | <https://sketchfab.com/3d-models/0fa336169ce544cd9125cb8103cc228c>. Modified: trunk decimated from 28.5k to 4.2k triangles in Blender. The leaf cards are recoloured by season in the shader |
+| Ponderosa pines | Jagobo ("Pine Forest at Sunset") | CC-BY | <https://sketchfab.com/3d-models/bef89be6b189456095db79107045d726>. Modified: three mature trees and two young ones were taken from the stand. Their branches were decimated in Blender |
+| Photo grass clumps (field grass, sedges, rushes) | dotatdat80 ("DAE Diorama - FOREST LONER") | CC-BY | <https://sketchfab.com/3d-models/a0430ad032f6431ba4bc346acfe69903>. Modified: its grass sprite atlas, recombined with the opacity map into `public/textures/grass_atlas.webp` (`work/build_grass_atlas.py`) and re-tinted per season in the shader |
+| Grass blades, strands and lush ground texture | Jagobo ("Pine Forest at Sunset") | CC-BY | <https://sketchfab.com/3d-models/bef89be6b189456095db79107045d726>. Modified: blade textures packed into the same atlas; its grass photo is tiled (anti-tiling, re-tinted) under the meadows as `public/textures/grass_ground.jpg` |
+| Grandma’s house: the building, tower, boat, boat shed, terrace and garden | ArtKosik ("DAE Diorama - Grandma's House") | CC-BY | <https://sketchfab.com/3d-models/39c87aee367943c48b0fd351a6bcc4bf>. Modified: taken apart in Blender (`work/blender/khata.py`): real walls, floors, doors that swing, two rooms, a clay stove, and the boat made rowable. Packed by `work/khata_pack.mjs` |
+| Birch, beech, oak, poplar, willow, pine, hazel and thicket | deni_spa ("Gravel Rally tree pack (27 trees, 3 seasons)") | CC-BY | <https://sketchfab.com/3d-models/65da19fc1a4449a988f8dbaf2513ae59>. Modified: `work/rally_pack.mjs` makes one piece of each tree, turns the leaf normals outward and keeps only light and dark; the season colours them in the shader |
+| The East Indiaman out at sea | jungle_jim ("Dutch VOC Ship") | CC-BY | <https://sketchfab.com/3d-models/5d61edab882b48b29f60ac73d15fd03b>. Modified: simplified and repacked by `work/new_pack.mjs`; sails far out beyond the lighthouse |
+| The arched bridge to the islet | HappyMorgan ("Japanese Bridge") | CC-BY | <https://sketchfab.com/3d-models/34319c40a3324283828ef2def097dbc7>. Modified: its shape, dressed in Poly Haven's scanned planks and beams; `src/world/bridge.js` |
 
 Other models added later by the wildlife work (more birds and animals) are listed in
 `src/data/credits.js` as they go in. Mirror them here.
@@ -145,8 +149,8 @@ repository (`/sound/` is git-ignored).
 | The music box (“Lost Diary (BGM)”) | christmaskrumble666 | CC0 1.0 | <https://freesound.org/s/763521/> |
 | Dawn chorus, rain and thunder, a forest stream and a brook, mountain evening, tawny owl, horse, falling stones, a mill wheel, a hearth, and steps in snow, leaves, grass, gravel, mud and on boards | Joseph Sardin, BigSoundBank.com | CC0 1.0 | <https://bigsoundbank.com/> |
 
-Some files that came with them are **not** used: `558659` (it mixes in non-commercial material), `107625` (Sampling+ 1.0), and `501730`, `647284` and the
-WildMesh_3D horse model (all CC BY-NC, non-commercial).
+Some files that came with them are **not** used: `558659` (it mixes in non-commercial material), `107625` (Sampling+ 1.0), and `501730`, `647284`, the
+WildMesh_3D horse and the AnimalMesh "Parrot-2" (all CC BY-NC, non-commercial).
 
 ## Your own music
 
@@ -163,14 +167,8 @@ frogs, cicadas and some of the birds.
 
 ## Open questions
 
-- **Three packs added in December 2026: author and licence unconfirmed** (rally trees, VOC ship, Japanese
-  bridge). None of the archives holds a licence file. Find the pages they came from and fill them in here and in
-  `src/data/credits.js`; until then treat them as not cleared for a public or commercial release.
-- **Grandma’s house diorama: author and licence unconfirmed.** Find the page it was downloaded from and fill in both
-  here and in `src/data/credits.js`. Until then, treat it as not cleared for a public or commercial release.
-- **Painted horse: author and licence unconfirmed.** Find the original Sketchfab page, then fill in
-  the author and licence here and in `src/data/credits.js`. If the licence turns out to be anything
-  other than CC0, CC-BY or similar, replace the model.
-- Some model files were converted or cleaned up in Blender. If a model was meaningfully changed, the
-  CC-BY licence asks for that to be noted. Add "modified" to its note when that applies.
+- **Cowboy (the player character): author and licence unconfirmed.** The archive (`Perso.fbx`) names nobody. Find the page it was
+  downloaded from and fill it in here and in `src/data/credits.js`. Every other model's page was found on 1 January 2027 by name and triangle count.
+- **The far ship and the hummingbird** were matched by name; the other looked-up models by name and by their exact triangle count as well, or by
+  the author's name inside the file.
 - Assets that were looked at but left out are not in the game and are not listed.

@@ -115,9 +115,9 @@ const BLURM = /* glsl */`
   }`;
 
 const FOCUS = /* glsl */`
-  precision highp float; out vec4 o; in vec2 vUv; uniform sampler2D tColor, tDepth; uniform vec2 uPx; uniform float uN, uF, uFocus, uMaxR, uSharp;
+  precision highp float; out vec4 o; in vec2 vUv; uniform sampler2D tColor, tDepth; uniform vec2 uPx; uniform float uN, uF, uFocus, uMaxR, uSharp, uGain;
   float at(vec2 uv){ float z = textureLod(tDepth, uv, 0.0).r; return uN * uF / max(uF - z * (uF - uN), 1e-4); }
-  float coc(float d){ return clamp((abs(1.0 - uFocus / d) - uSharp) * 1.4, 0.0, 1.0) * uMaxR; }
+  float coc(float d){ return clamp((abs(1.0 - uFocus / d) - uSharp) * uGain, 0.0, 1.0) * uMaxR; }
   void main(){
     float dC = at(vUv), sC = coc(dC), tot = 1.0, r = 0.6; vec3 c = min(textureLod(tColor, vUv, 0.0).rgb, vec3(24.0));
     for (int i = 0; i < 90; i++) { if (r >= uMaxR) break; float a = float(i) * 2.39996323; vec2 uv = vUv + vec2(cos(a), sin(a)) * uPx * r; vec3 s = min(textureLod(tColor, uv, 0.0).rgb, vec3(24.0)); float dS = at(uv), sS = coc(dS); if (dS > dC) sS = clamp(sS, 0.0, sC * 2.0); float m = smoothstep(r - 0.5, r + 0.5, sS); c += mix(c / tot, s, m); tot += 1.0; r += 1.15 / r; }
@@ -155,7 +155,7 @@ export class Film {
     this.blur = quad(BLUR, { tAir: { value: null }, tShade: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.mix = quad(MIX, { ...sh, tAir: { value: null }, tShade: { value: null }, tSky: { value: null }, uShadeTint: { value: new THREE.Vector3(0.02, 0.05, 0.13) }, uMist: { value: new THREE.Vector3() }, uFar: { value: new THREE.Vector3() }, uHalf: { value: new THREE.Vector2() }, uAoK: { value: 1 }, uGlow: { value: 1 } });
     this.motion = quad(BLURM, { ...sh, uIVP: { value: new THREE.Matrix4() }, uPrev: { value: new THREE.Matrix4() }, uHero: { value: new THREE.Vector4(0, -999, 0, 0.8) }, uHeroH: { value: 2.05 }, uShut: { value: 0.5 } });
-    this.focus = quad(FOCUS, { ...sh, uPx: { value: new THREE.Vector2() }, uN: { value: 0.1 }, uF: { value: 9000 }, uFocus: { value: 5 }, uMaxR: { value: 6 }, uSharp: { value: 0.06 } });
+    this.focus = quad(FOCUS, { ...sh, uPx: { value: new THREE.Vector2() }, uN: { value: 0.1 }, uF: { value: 9000 }, uFocus: { value: 5 }, uMaxR: { value: 6 }, uSharp: { value: 0.06 }, uGain: { value: 1.4 } });
     this.print = quad(PRINT, { ...sh, uExp: { value: 1 }, uVig: { value: 0.5 }, uFade: { value: 1 }, uGrain: { value: 0.022 }, uCold: { value: 0 }, uSat: { value: 1.16 }, uHi: { value: new THREE.Vector3(1.035, 1.0, 0.945) }, uLo: { value: new THREE.Vector3(0.93, 0.985, 1.09) }, uRes: { value: new THREE.Vector2(1, 1) } });
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.2, 0.75, 1.7);
     this.bloom.bloomTintColors.forEach((c, i) => c.set(1, 1 - i * 0.05, 1 - i * 0.09));      // light that has bounced in the film comes back a little red
@@ -192,7 +192,7 @@ export class Film {
     s.tColor.value = this.rt.texture; s.tDepth.value = this.rt.depthTexture;
     this.pass(this.half, this.h1); const B = this.blur.material.uniforms; B.tAir.value = this.h1.textures[0]; B.tShade.value = this.h1.textures[1]; this.pass(this.blur, this.h2);
     const M = this.mix.material.uniforms; M.tAir.value = this.h2.textures[0]; M.tShade.value = this.h2.textures[1]; this.pass(this.mix, this.a); let cur = this.a, oth = this.b; const swap = () => { [cur, oth] = [oth, cur]; };
-    if (this.dof.amount > 0.02 && !this.off.dof) { const F = this.focus.material.uniforms; F.uN.value = cam.near; F.uF.value = cam.far; F.uFocus.value = Math.max(0.3, this.dof.focus); F.uMaxR.value = 1 + this.dof.r * this.dof.amount * (this.H / 1080); s.tColor.value = cur.texture; this.pass(this.focus, oth); swap(); }
+    if (this.dof.amount > 0.02 && !this.off.dof) { const F = this.focus.material.uniforms; F.uN.value = cam.near; F.uF.value = cam.far; F.uFocus.value = Math.max(0.3, this.dof.focus); F.uGain.value = this.dof.gain ?? 1.4; F.uMaxR.value = 1 + this.dof.r * this.dof.amount * (this.H / 1080); s.tColor.value = cur.texture; this.pass(this.focus, oth); swap(); }
     // motion blur, unless the camera has just cut to somewhere else
     this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const jump = this.lastPos.distanceTo(cam.position) > 6 || Math.abs(this.lastQ.dot(cam.quaternion)) < 0.93, still = this.lastPos.distanceToSquared(cam.position) < 1e-8 && Math.abs(this.lastQ.dot(cam.quaternion)) > 0.9999999;
     if (!this.off.motion && this.hasPrev && !jump && !still) { const U = this.motion.material.uniforms; U.uIVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); U.uPrev.value.copy(this.prevVP); U.uShut.value = 0.5 * (this.blurK ?? 1) * Math.min(1.6, (1 / 60) / Math.max(dt, 0.004)); s.tColor.value = cur.texture; this.pass(this.motion, oth); swap(); }

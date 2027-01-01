@@ -59,7 +59,12 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: var(--fs-display); 
 
 #loading, #title { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; transition: opacity 1.6s ease, visibility 1.6s; z-index: 10; }
 #loading { background: radial-gradient(ellipse at 50% 70%, #3a2440 0%, #120d1a 70%); }
-#title { background: linear-gradient(to bottom, rgba(10,6,16,0.25), rgba(10,6,16,0.05) 40%, rgba(10,6,16,0.45)); }
+#title { background: linear-gradient(78deg, rgba(10,6,16,0.78), rgba(10,6,16,0.46) 32%, rgba(10,6,16,0) 62%); justify-items: start; text-align: start; }
+#title .t-inner { padding-inline: clamp(24px, 8vw, 140px); max-width: 46rem; }
+#title h1 { margin-left: -0.04em; }
+#title .jp { margin-left: 0; }
+#title .hint { max-width: 25rem; text-wrap: balance; color: rgba(255, 247, 238, 0.78); }
+@media (max-width: 720px) { #title { background: linear-gradient(to bottom, rgba(10,6,16,0.35), rgba(10,6,16,0.62)); } }
 .bar { width: 220px; height: 2px; background: rgba(255,255,255,0.12); margin: 36px auto 14px; border-radius: 2px; overflow: hidden; }
 .fill { height: 100%; width: 0; background: linear-gradient(90deg, #ffb58a, #ffd9c2); transition: width 0.4s ease; }
 .ld-msg { font-size: var(--fs-caption); line-height: 1.5; letter-spacing: 0.06em; color: var(--ink-dim); text-transform: lowercase; }
@@ -67,7 +72,19 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: var(--fs-display); 
 #enter:hover { background: rgba(255, 240, 230, 0.2); transform: translateY(-1px); }
 .hint { font-size: var(--fs-caption); line-height: 1.5; color: var(--ink-dim); letter-spacing: 0.04em; margin-top: 18px; }
 
-#replay { margin-top: 26px; color: var(--ink-dim); font-size: var(--fs-ui); }
+.picture { border: 0; margin: 34px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.picture legend { float: left; margin-right: 14px; padding: 0; font-size: var(--fs-ui); color: var(--ink-dim); }
+.picture label { cursor: pointer; }
+.picture input { position: absolute; opacity: 0; pointer-events: none; }
+.picture span { display: block; padding: 7px 13px; border-radius: 999px; font-size: var(--fs-ui); line-height: 1.3; color: var(--ink-dim); transition: color 0.2s, background 0.2s; }
+.picture label:hover span { color: var(--ink); }
+.picture input:checked + span { color: var(--ink); background: rgba(255, 240, 230, 0.16); }
+.picture input:focus-visible + span { outline: 2px solid var(--ember); outline-offset: 2px; }
+.music-sheet .picture { margin: 0 0 8px; }
+#title .hint { margin-top: 10px; min-height: 1.5em; }
+#btn-above[aria-pressed="true"] { border-color: rgba(255, 201, 166, 0.75); background: rgba(255, 201, 166, 0.16); }
+
+#replay { margin-top: 22px; color: var(--ink-dim); font-size: var(--fs-ui); }
 #replay[hidden] { display: none; }
 #replay:hover { color: var(--ink); }
 
@@ -112,6 +129,8 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: var(--fs-display); 
 #prompt { position: absolute; left: 50%; bottom: 13%; transform: translate(-50%, 8px); display: flex; gap: 12px; align-items: center; font-family: var(--serif); font-size: var(--fs-toast); line-height: 1.3; white-space: nowrap; opacity: 0; transition: opacity 0.35s ease, transform 0.35s ease; text-shadow: 0 1px 14px rgba(0,0,0,0.6); }
 #hud:not(:has(#help.hidden)) #prompt { bottom: max(13%, 150px); }      /* above the key list while it shows */
 #prompt.show { opacity: 1; transform: translate(-50%, 0); }
+#prompt-alt { display: inline-flex; gap: 10px; align-items: center; margin-left: 20px; font-size: 0.82em; color: var(--ink-dim); }
+#prompt-alt[hidden] { display: none; }
 kbd { font-family: var(--sans); font-size: var(--fs-label); font-weight: 500; line-height: 1.4; padding: 2px 8px; border: 1px solid rgba(255,255,255,0.45); border-radius: 6px; background: rgba(0,0,0,0.18); color: var(--ink); white-space: nowrap; }
 #toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 44rem); text-align: center; font-family: var(--serif); font-size: var(--fs-toast); line-height: 1.35; text-wrap: balance; opacity: 0; transition: opacity 0.8s ease; text-shadow: 0 1px 16px rgba(0,0,0,0.6); }
 #toast.show { opacity: 1; }

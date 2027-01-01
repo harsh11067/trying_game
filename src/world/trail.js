@@ -61,22 +61,22 @@ export class Trail {
     this.fireBenchYaw = away + Math.PI;     // facing the fire
     colliders.addCircle(best.x, best.z, 0.84, 'campfire');
     colliders.addBox(this.fireBench.x, this.fireBench.z, 0.95, 0.25, this.fireBenchYaw, 'logbench');
-    // where things happen (the fire seat sits 26 cm toward the fire from the log's centre: hips over the log, knees to the fire)
+    // where things happen (a hand's breadth toward the fire from the bench's middle)
     const out = new V(Math.sin(this.pavYaw), 0, Math.cos(this.pavYaw));
     const seat = P(0, -1.45, 0.47);
     this.spots = {
       trailhead: this.path[Math.min(3, this.path.length - 1)].clone(),     // a few metres up from where it leaves the lake trail
       summit: P(0, 3.9, -1.3),
-      view: { seat, facing: this.pavYaw, approach: P(0, -0.7), label: 'taking in the view', relax: true,
+      view: { back: 0.24, seat, facing: this.pavYaw, approach: P(0, -0.7), label: 'taking in the view', relax: true,
         shot: { pos: P(0.55, -2.05, 1.55), look: seat.clone().addScaledVector(out, 60).setY(this.pavY - 12), fov: 50 } },
       scope: { stand: P(0, 1.55), facing: this.pavYaw, shot: { pos: P(0, 2.55, 1.28), look: new V(TREEHOUSE.x, T.height(TREEHOUSE.x, TREEHOUSE.z) + 9, TREEHOUSE.z), fov: 9 } },
-      fireSeat: { seat: this.fireBench.clone().setY(this.fireBench.y + 0.5).addScaledVector(new V(-Math.sin(away), 0, -Math.cos(away)), 0.26), facing: this.fireBenchYaw, approach: this.fireBench.clone().addScaledVector(new V(Math.sin(away), 0, Math.cos(away)), 0.8), relax: false, label: 'warming up by the fire',
+      fireSeat: { seat: this.fireBench.clone().setY(this.fireBench.y + 0.446).addScaledVector(new V(-Math.sin(away), 0, -Math.cos(away)), 0.1), facing: this.fireBenchYaw, approach: this.fireBench.clone().addScaledVector(new V(Math.sin(away), 0, Math.cos(away)), 0.8), relax: false, label: 'warming up by the fire',
         shot: { pos: this.fireBench.clone().add(new V(Math.sin(away + 0.9) * 2.6, 1.7, Math.cos(away + 0.9) * 2.6)), look: this.fire.pos.clone().add(new V(0, 0.5, 0)), fov: 46 } },
     };
     // the islet in the lake: a log to sit on, turned to the ridge and grandma's windows across the water
     const iy = 2.2, bx = ISLE.x - 0.5, bz = ISLE.z + 0.75, f = new V(Math.sin(iy), 0, Math.cos(iy)), by = T.height(bx, bz); this.isle = { x: bx, z: bz, yaw: iy, toro: [ISLE.x + 1.75, ISLE.z - 1.35] };
     colliders.addBox(bx, bz, 0.95, 0.25, iy, 'logbench');
-    this.spots.isle = { seat: new V(bx, by + 0.5, bz).addScaledVector(f, 0.26), facing: iy, approach: new V(bx, by, bz).addScaledVector(f, -0.8), relax: false, label: 'on the islet',
+    this.spots.isle = { seat: new V(bx, by + 0.446, bz).addScaledVector(f, 0.1), facing: iy, approach: new V(bx, by, bz).addScaledVector(f, -0.8), relax: false, label: 'on the islet',
       shot: { pos: new V(bx - f.x * 3.0 - f.z * 1.5, by + 1.75, bz - f.z * 3.0 + f.x * 1.5), look: new V(bx + f.x * 30, by + 3.5, bz + f.z * 30), fov: 46 } };
     this.lanternSpots = [];
     this.smoke = { pos: this.fire.pos.clone().add(new V(0, 1.1, 0)), smoking: false };

@@ -14,13 +14,14 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const clamp01 = (v) => Math.max(0, Math.min(1, v)), rnd = (a, b) => a + Math.random() * (b - a), ramp = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 // a step on each kind of ground: which recording, how loud, how bright when he walks (running is brighter), how fast it is played
 const STEP = {
-  grass: ['grass', 0.95, 3000], leaves: ['leaves', 0.85, 4600], dirt: ['dirt', 0.78, 3600], sand: ['dirt', 0.8, 1500, 0.86], gravel: ['gravel', 0.8, 5200], mud: ['mud', 0.85, 3400], stone: ['stone', 0.72, 4200], wood: ['wood', 0.62, 2600],
-  needles: ['grass', 0.95, 1300, 0.8], snow: ['snow', 0.92, 5200],
+  grass: ['turf', 0.8, 2600, 1, 'turfrun'], leaves: ['leaves', 0.6, 2900], dirt: ['dirt', 0.72, 3000], sand: ['dirt', 0.8, 1500, 0.86], gravel: ['gravel', 0.68, 4200], mud: ['mud', 0.8, 2900], stone: ['stone', 0.72, 4200], wood: ['wood', 0.62, 2600],
+  needles: ['turf', 0.72, 1300, 0.86, 'turfrun'], snow: ['snow', 0.8, 3600],
 };
 const MADE = { snow: 0.72, iron: 0.42, wool: 0.3, water: 0.4, stone: 0.5, wood: 0.7, dirt: 0.8, grass: 0.8 };      // and the ones made in code, to sit beside them
 // recordings beside the made sounds of the same name: how much to take off or put on so that callers need not care which one plays
 const TRIM = { creak: 1, dirt: 1, grass: 1, wood: 1, stone: 1, moo: 1, hoof: 1, clop: 1, stones: 1 };
 
+const LOOSE = /^(snow|leaves|dirt|sand|gravel|mud)$/;
 const VOICE = new WeakMap();                                   // buffer → what brings its loudest 0.4 s to −12 dB
 const evenVoice = (b) => { let k = VOICE.get(b); if (k) return k; const d = b.getChannelData(0), w = Math.floor(b.sampleRate * 0.4); let m = 1e-9; for (let i = 0; i < d.length; i += w) { let e = 0; const n = Math.min(d.length, i + w); for (let j = i; j < n; j++) e += d[j] * d[j]; m = Math.max(m, e / w); } VOICE.set(b, k = Math.min(1.6, 0.251 / Math.sqrt(m))); return k; };
 
@@ -161,15 +162,17 @@ export class Audio {
   step(kind, speed, soft = 1) {
     if (!this.ctx || this.muted) return; this.lastKind = kind;
     if (this.env.snow > 0.5 && STEP[kind] && !/^(wood|stone)$/.test(kind)) kind = 'snow';
-    const run = clamp01((speed - 1.7) / 3.4), side = this.foot = -(this.foot || 1), S = STEP[kind], t = S && this.rec.take(S[0]), rev = this.roomRev || 0, room = this.roomSmall || 0;
+    const run = clamp01((speed - 1.7) / 3.4), side = this.foot = -(this.foot || 1), S = STEP[kind], t = S && (S[4] && run > 0.4 && this.rec.take(S[4]) || this.rec.take(S[0])), rev = this.roomRev || 0, room = this.roomSmall || 0;
     if (t) {
-      this.play(t.buf, { ...t, vol: S[1] * (0.42 + 0.58 * run) * rnd(0.86, 1.12) * soft, rate: (S[3] || 1) * rnd(0.95, 1.06), pan: side * 0.06, lp: S[2] * (1 + 1.8 * run), rev, room });
+      this.play(t.buf, { ...t, vol: S[1] * (LOOSE.test(kind) ? 0.5 + 0.06 * run : 0.5 + 0.28 * run) * rnd(0.8, 1.1) * soft, rate: (S[3] || 1) * rnd(0.93, 1.06), pan: side * 0.06, lp: S[2] * (LOOSE.test(kind) ? 1 - 0.42 * run : 1 + 0.35 * run) * rnd(0.85, 1.15), rev, room });
+      // the weight of him in the ground under it: without that a run through snow or leaves is only hiss
+      const e = LOOSE.test(kind) && this.rec.take('turfrun'); if (e) this.play(e.buf, { ...e, vol: (0.16 + 0.34 * run) * (kind === 'leaves' ? 0.7 : 1) * rnd(0.85, 1.1) * soft, rate: rnd(0.9, 1.02), pan: side * 0.06, lp: kind === 'snow' ? 420 : 620 });
       if (kind === 'gravel' && Math.random() < 0.05 + 0.08 * run) this.fx('stones', { vol: rnd(0.05, 0.13), rate: rnd(0.95, 1.2), pan: side * 0.25, when: this.ctx.currentTime + 0.09 });      // one got away down the slope
     } else {
       const v = 0.22 + Math.min(1, speed / 5) * 0.25, name = /^(iron|stone|wool|wood|water|snow|dirt)$/.test(kind) ? kind : /^(sand|gravel|mud)$/.test(kind) ? 'dirt' : 'grass';
       this.fx(name, { vol: v * soft * (MADE[name] ?? 1), rate: 0.9 + Math.random() * 0.2, rev, room });
     }
-    if (Math.random() < 0.55) this.fx('swish', { vol: 0.022 + Math.min(1, speed / 5) * 0.03, rate: 0.85 + Math.random() * 0.3 });      // his coat
+    if (Math.random() < 0.34 - 0.2 * run) this.fx('swish', { vol: 0.016, rate: 0.7 + Math.random() * 0.2, lp: 2600 });      // his coat
   }
   // coming down from a jump: the other foot, a moment after the first, and the weight of him
   land(v) { if (!this.ctx || this.muted || this.lastKind === 'water') return; const k = clamp01((v - 1.5) / 7); setTimeout(() => this.step(this.lastKind, 2.5 + 3 * k, 0.8), 45 + Math.random() * 30); this.fx('thud', { vol: 0.12 + 0.4 * k, rate: rnd(0.8, 0.95), room: this.roomSmall || 0, rev: this.roomRev || 0 }); }

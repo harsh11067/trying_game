@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp } from '../core/noise.js';
 import { ROPE, LIMB } from '../world/treeout.js';
 
-const V = THREE.Vector3, G = 9.81, MAX = 0.5, SEATED = 0.335;
+const V = THREE.Vector3, G = 9.81, MAX = 0.5, SEATED = 0.245;
 export function swing(A) {
   const app = A.app, T = app.treehouse, { player, rig, cam, env } = app, w = player.w, O = T.outside.sw, P = player.pos, yaw = T.yaw, f = new V(Math.sin(yaw), 0, Math.cos(yaw)), x = new V(f.z, 0, -f.x), top = T.toWorld(LIMB.x, T.deckH + LIMB.y, LIMB.z), from = P.clone(), root = new V(), d = new V(), pole = new V(), at = new V();
   let t = 0, phase = 'in', lean = 0, creak = 0, last = 0, legs = 0; O.ridden = true; O.tw = 0; player.locked = true; player.auto = null; player.vel.set(0, 0); w.root.rotation.order = 'YXZ';

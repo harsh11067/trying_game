@@ -37,7 +37,8 @@ export function canopyTextures() {
       let x = N / 2 + (rnd() - 0.5) * 120, y = N / 2 + (rnd() - 0.5) * 120, a = (t / 10) * 6.283 + rnd() * 0.5; g.strokeStyle = 'rgb(8,40,0)'; g.lineCap = 'round';
       for (let i = 0; i < 15; i++) { const X = x + Math.cos(a) * 29, Y = y + Math.sin(a) * 29; if (Math.hypot(X - N / 2, Y - N / 2) > N * 0.44) break; g.lineWidth = 5.5 - i * 0.3; g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y); g.stroke(); x = X; y = Y; a += (rnd() - 0.5) * 0.6; if (i > 0) for (let q = 0; q < 3 + rnd() * 3; q++) spots.push([x + (rnd() - 0.5) * 78, y + (rnd() - 0.5) * 78]); }
     }
-    for (let i = 0; i < 26; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * N * 0.4; spots.push([N / 2 + Math.cos(a) * r, N / 2 + Math.sin(a) * r]); }
+    for (let i = 0; i < 150; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * N * 0.41;      // and bunches between the twigs, so a spray is a round handful and not a star
+      spots.push([N / 2 + Math.cos(a) * r, N / 2 + Math.sin(a) * r]); }
     spots.forEach(([x, y], i) => { const k = i / spots.length; flower(x, y, 19 + rnd() * 9, 0.45 + rnd() * 0.55, rnd() * 6.28, 0.55 + 0.45 * k + rnd() * 0.08); });
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return t;
   })();
@@ -195,6 +196,13 @@ let _depthMat = null;
 function canopyDepthMaterial() {
   if (_depthMat) return _depthMat;
   _depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: canopyTextures().petals, alphaTest: 0.45, side: THREE.DoubleSide });
+  // the shadow follows the year too: blossom, then leaves, then only the branches
+  _depthMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uBare = treeUniforms.uBare; sh.uniforms.uLeafy = treeUniforms.uLeafy; sh.uniforms.tLeaves = { value: canopyTextures().leaves };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uBare;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= 1.0 - uBare;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLeafy; uniform sampler2D tLeaves;').replace('#include <map_fragment>', 'diffuseColor.a *= mix(texture2D(map, vMapUv).a, texture2D(tLeaves, vMapUv).a, uLeafy);');
+  };
+  _depthMat.customProgramCacheKey = () => 'canopy-depth';
   return _depthMat;
 }
 

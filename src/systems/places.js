@@ -33,6 +33,7 @@ export class Places {
   long() {
     const a = this.audio, f = this.app, N = f.finds, T = f.treehouse, K = f.khata, F = f.factory, L = f.lighthouse, tr = f.trail, bed = (n, of, o) => { of = of.filter(Boolean); if (of.length) new SpotBed(a, n, of, o).cam = () => f.camera; };
     if (N?.wheelAt) { bed('mill', [{ at: N.wheelAt, on: () => Math.min(1, N.w / 0.95) }], { r: 52, vol: 0.62 }); bed('brook', [{ at: N.source, on: () => 0.9 }, { at: N.mouth, on: () => 0.4 + 0.6 * (N.flow ?? 1) }], { r: 24, vol: 0.5 }); }
+    if (N?.basinMouth) bed('brook', [{ at: N.basinMouth, on: () => (f.env.snowCover > 0.85 ? 0 : 1) }], { r: 13, vol: 0.3 });
     const w = T?.interior && T.interior.localToWorld(V().set(0.2, 0.45, 0.9)); bed('hearth', [w && { at: w, on: () => T.insideW }, K?.inner && { at: K.toWorld(-1.6, 0.7, -1.2), on: () => K.insideW }, L?.model && { at: L.W(-2.8, 1.0, -4.8), on: () => (L.isDark(this.who) ? L.insideW : 0) }], { r: 9, vol: 0.5, inside: true });
     if (tr?.fire) bed('fire', [{ at: tr.fire.pos, on: () => (tr.fire.lit ? 1 : 0) }], { r: 26, vol: 0.62 });
     if (F?.works) bed('boiler', [{ at: F.toWorld(-3.4, -2.5, 0.9), on: () => 0.25 + 0.75 * F.insideW }], { r: 26, vol: 0.6, rev: 0.1 });

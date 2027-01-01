@@ -151,13 +151,13 @@ export class Lighthouse {
       door: W(5.7, 0, -4.1), home: W(3.1, HOUSE.floor, -4.1), homeYaw: F(-Math.PI / 2),
       climb: W(0, HOUSE.floor, -0.35), climbFrom: W(0, HOUSE.floor, -0.55), downYaw: F(Math.PI),
       top: W(0, DECK, TW.z - 2.25), topYaw: F(Math.PI),
-      rocker: { seat: W(-1.96, HOUSE.floor + 0.47, -4.0), facing: F(Math.atan2(-0.788, -0.616)), approach: W(-1.5, HOUSE.floor, -3.55),
+      rocker: { back: 0.21, seat: W(-1.96, HOUSE.floor + 0.487, -4.0), facing: F(Math.atan2(-0.788, -0.616)), approach: W(-1.5, HOUSE.floor, -3.55),
         shot: { pos: W(-0.75, HOUSE.floor + 1.5, -3.0), look: W(-2.9, HOUSE.floor + 0.6, -4.9), fov: 50 } },
       desk: { seat: W(-2.62, HOUSE.floor + 0.46, -2.12), facing: F(0), approach: W(-2.05, HOUSE.floor, -2.7),
         shot: { pos: W(-1.95, HOUSE.floor + 1.7, -2.95), look: W(-2.62, HOUSE.floor + 0.8, -1.45), fov: 45 } },
       sea: { stand: W(0, DECK, TW.z + 2.2), facing: F(0), shot: { pos: W(1.1, DECK + 2.1, TW.z + 0.6), look: W(-6, DECK - 6, TW.z + 70), fov: 52 } },
       island: islandView(),
-      bench: { seat: W(0.4, 0.46, -7.62), facing: F(Math.PI), approach: W(0.9, 0, -8.15),
+      bench: { back: 0.2, seat: W(0.4, 0.485, -7.64), facing: F(Math.PI), approach: W(0.9, 0, -8.15),
         shot: { pos: W(1.6, 2.2, -5.4), look: W(-3, -4, -40), fov: 50 } },
       bell: W(-4.1, 0, 5.75),
     };
@@ -173,7 +173,7 @@ export class Lighthouse {
       ladderLook: W(HATCH.x, WATCH + 1.6, TW.z - 0.1),
       lanternExit: P(-45, 1.05, DECK), lanternYaw: face(-0.742, -0.758),
       hatchTop: W(HATCH.x, DECK, HATCH.z),
-      watchDesk: { seat: P(70, 1.19, WATCH + 0.48), facing: face(Math.cos(70 * Math.PI / 180), Math.sin(70 * Math.PI / 180)), approach: W(0.95, WATCH, TW.z + 0.7),
+      watchDesk: { seat: P(70, 1.1, WATCH + 0.48), facing: face(Math.cos(70 * Math.PI / 180), Math.sin(70 * Math.PI / 180)), approach: W(0.95, WATCH, TW.z + 0.7),
         shot: { pos: P(28, 0.6, WATCH + 1.75), look: P(72, 1.35, WATCH + 0.8), fov: 48 } },
       towerDoor: W(0, Z0, 1.6),
     });
@@ -450,6 +450,13 @@ export class Lighthouse {
     const opening = this.opening = doorway(arch(YARD.hw + 0.05, Z0 + 0.002), TW.x, TW.z, YDIR[0], YDIR[1], 1.4, 3.2);
     for (const o of pieces.get('Tower') || []) cutPrism(o, inModel(o, g), opening);
     for (const o of pieces.get('House') || []) if (/^(Paint|Wood|Brass)$/.test(o.material.userData.key)) cutPrism(o, inModel(o, g), [[1, 0, 0, 4.31], [-1, 0, 0, -4.05], [0, 0, 1, -3.608], [0, 0, -1, 4.592], [0, 1, 0, 2.597], [0, -1, 0, -0.455]]);
+    // the bench before the house had its back to the sea side: round with it, so that one leans against the back and looks out
+    for (const o of pieces.get('Site') || []) {
+      const M = inModel(o, g), back = M.clone().invert(), geo = o.geometry, P = geo.attributes.position, N = geo.attributes.normal, ix = geo.index?.array, v = new THREE.Vector3(), c = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(M), nb = nm.clone().invert(), hit = new Set(), T = ix ? ix.length : P.count;
+      for (let i = 0; i < T; i += 3) { c.set(0, 0, 0); for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(P, ix ? ix[i + k] : i + k).applyMatrix4(M)); c.divideScalar(3); if (Math.abs(c.x - 0.4) < 1.0 && Math.abs(c.z + 7.62) < 0.34 && c.y > 0.02 && c.y < 1.0) for (let k = 0; k < 3; k++) hit.add(ix ? ix[i + k] : i + k); }
+      for (const i of hit) { v.fromBufferAttribute(P, i).applyMatrix4(M); v.x = 0.8 - v.x; v.z = -15.24 - v.z; v.applyMatrix4(back); P.setXYZ(i, v.x, v.y, v.z); if (N) { v.fromBufferAttribute(N, i).applyMatrix3(nm); v.x = -v.x; v.z = -v.z; v.applyMatrix3(nb).normalize(); N.setXYZ(i, v.x, v.y, v.z); } }
+      if (hit.size) { P.needsUpdate = true; if (N) N.needsUpdate = true; }
+    }
     await attachAO(pieces, AO_LH, 'LH_', 0.7);
     this.hangDoors(doors.scene, baseFor);
     // the passage stood clear of the ground: a granite footing under each of its walls

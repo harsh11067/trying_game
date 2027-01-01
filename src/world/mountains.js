@@ -26,7 +26,9 @@ function coast(dx, dz, h) {
   const r = Math.hypot(dx, dz), th = Math.atan2(dx, -dz), ath = Math.abs(th);      // 0 = north
   const land = smoothstep(2.35, 1.55, ath) * Math.max(smoothstep(1.35, 0.8, ath), smoothstep(-0.05, 0.3, fbm(th * 2.6 + 3, r * 0.0012, 2)));
   const north = Math.exp(-Math.pow(th / 1.0, 2)), rise = smoothstep(1080, 1800, r);
-  return (h * (0.62 + 0.5 * north) + 22) * rise * smoothstep(HALF, HALF * 0.88, r) - 30 - (1 - land) * 420;
+  // out on the flanks the land ends in the sea as broken rock: ribs, clefts and stacks, not domes
+  const flank = smoothstep(1.2, 1.75, ath) * smoothstep(HALF * 0.9, HALF * 0.6, r); let crag = 0; if (flank > 0 && land > 0.02) { const a = 1 - Math.abs(fbm(dx * 0.0034 + 7, dz * 0.0034, 3)) * 2.0, b = fbm(dx * 0.0095, dz * 0.0095 + 3, 3); crag = flank * (105 * (a - 0.62) + 34 * b) * smoothstep(0.02, 0.5, land) * rise; }
+  return (h * (0.62 + 0.5 * north) + 22) * rise * smoothstep(HALF, HALF * 0.88, r) - 30 - (1 - land) * 420 + crag;
 }
 export function mountainHeight(x, z) {
   const u = Math.min(N - 1.001, Math.max(0, ((x - PLAY_CENTER.x + HALF) / (2 * HALF)) * N - 0.5)), v = Math.min(N - 1.001, Math.max(0, ((z - PLAY_CENTER.z + HALF) / (2 * HALF)) * N - 0.5)), i = u | 0, j = v | 0, fx = u - i, fy = v - j, a = (j * N + i) * 2, b = a + N * 2;

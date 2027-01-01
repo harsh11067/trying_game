@@ -328,6 +328,7 @@ export class Terrain {
           // the lighthouse mount keeps its turf on all but the steepest faces
           float mountM = 1.0 - smoothstep(32.0, 48.0, length(vWPos.xz - vec2(${MOUNT.x.toFixed(1)}, ${MOUNT.z.toFixed(1)})));
           float rockT = mix(0.28, 0.5, mountM);
+          rockT += 0.5 * max(sw1, pw);      // a bank of sand or trodden earth is no rock face
           float rw = smoothstep(rockT, rockT + 0.22, slope + n2 * 0.06);
           if (rw > 0.01) {      // broken stone on the faces, two sizes of it
             vec3 dA, dB, wn = normalize(vWNorm); vec3 ra = layTri(2, vWPos * 0.21, wn, dA), rb = layTri(2, vWPos * 0.047 + 0.3, wn, dB);

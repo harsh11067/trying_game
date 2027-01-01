@@ -70,6 +70,9 @@ export class Nature {
         const s = r.s * 1.12 / w; q.copy(r.q);
         return { x: r.x, z: r.z, k, rock: r, m: new THREE.Matrix4().compose(new THREE.Vector3(r.x, r.y - r.s * 0.14, r.z), q, new THREE.Vector3(s * (r.w || 1), Math.min(s * 1.1, r.s * 0.72 / h), s)) };
       });
+      // a wide flat stone on a bank must not hang over its low side: lay it with the slope, then let it down until its rim is in the earth
+      const v = new THREE.Vector3(), yw = new THREE.Vector3(), rim = (it, g) => { const b = g.boundingBox; let o = -9; for (let a = 0; a < 10; a++) { v.set((b.min.x + b.max.x) / 2 + (b.max.x - b.min.x) * 0.42 * Math.sin(a * 0.628), 0, (b.min.z + b.max.z) / 2 + (b.max.z - b.min.z) * 0.42 * Math.cos(a * 0.628)).applyMatrix4(it.m); o = Math.max(o, v.y - terrain.height(v.x, v.z)); } return o; };
+      for (const it of items) { const g = rk[it.k].g; if (rim(it, g) < 0.12 || it.rock.s > 4) continue; const e = it.m.elements, sc = new THREE.Vector3(), ps = new THREE.Vector3(); it.m.decompose(ps, q, sc); yw.set(1, 0, 0).applyQuaternion(q); q2.setFromUnitVectors(up, slope(it.x, it.z)).multiply(q.setFromAxisAngle(up, Math.atan2(-yw.z, yw.x))); it.m.compose(ps, q2, sc); const o = rim(it, g); if (o > 0.06) e[13] -= Math.min(o - 0.06, it.rock.s * 0.5); }
       // the ridge trail's treads: flat stones bedded in the slope, tops just proud of the ground
       (app.trail?.steps || []).forEach((r, i) => { const k = (i * 7) % rk.length, b = rk[k].g.boundingBox, w = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2, s = r.s / w, hy = 0.26 / b.max.y; q.setFromAxisAngle(up, r.yaw); q2.setFromUnitVectors(up, slope(r.x, r.z)); q2.slerp(new THREE.Quaternion(), 0.35).multiply(q);
         items.push({ x: r.x, z: r.z, k, rock: r, m: new THREE.Matrix4().compose(new THREE.Vector3(r.x, r.y - 0.2, r.z), q2, new THREE.Vector3(s * 1.15, hy, s * 0.8)) }); });
