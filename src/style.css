@@ -137,7 +137,7 @@ h1 { font-family: var(--serif); font-weight: 400; font-size: var(--fs-display); 
 kbd { font-family: var(--sans); font-size: var(--fs-label); font-weight: 500; line-height: 1.4; padding: 2px 8px; border: 1px solid rgba(255,255,255,0.45); border-radius: 6px; background: rgba(0,0,0,0.18); color: var(--ink); white-space: nowrap; }
 #toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); width: max-content; max-width: min(90vw, 44rem); text-align: center; font-family: var(--serif); font-size: var(--fs-toast); line-height: 1.35; text-wrap: balance; opacity: 0; transition: opacity 0.8s ease; text-shadow: 0 1px 16px rgba(0,0,0,0.6); }
 #toast.show { opacity: 1; }
-#help { position: absolute; left: 26px; bottom: 22px; max-width: min(calc(100vw - 660px), 46rem); font-size: var(--fs-caption); line-height: 2; color: var(--ink-dim); transition: opacity 0.6s ease, visibility 0.6s; text-shadow: 0 1px 8px rgba(0,0,0,0.6); }
+#help { position: absolute; left: 26px; bottom: 22px; max-width: min(calc(100vw - 770px), 46rem); font-size: var(--fs-caption); line-height: 2; color: var(--ink-dim); transition: opacity 0.6s ease, visibility 0.6s; text-shadow: 0 1px 8px rgba(0,0,0,0.6); }
 #help kbd { padding: 1px 6px; }
 #hud-buttons { position: absolute; right: 24px; bottom: 22px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: calc(100vw - 48px); pointer-events: auto; transition: opacity 0.6s ease; }
 #fade { position: fixed; inset: 0; background: #07050b; opacity: 0; pointer-events: none; transition: opacity 1.8s ease; z-index: 8; }
