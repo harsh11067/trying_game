@@ -542,14 +542,14 @@ export class Activities {
   }
   // both hands in the cold water, and up
   wash(q) {
-    const { player, rig, audio, finds, kick, env } = this.app, w = player.w, f = q.yaw, fx = Math.sin(f), fz = Math.cos(f), ice = env.snowCover > 0.85; let t = 0, n = 0, wet = false; player.locked = true; player.auto = null; player.vel.set(0, 0); const top = finds.basinG.position.y + finds.basinTop;
+    const { player, rig, audio, finds, kick, env } = this.app, w = player.w, f = q.yaw, fx = Math.sin(f), fz = Math.cos(f), ice = env.snowCover > 0.85; let t = 0, n = 0, wet = false, leave = false; player.locked = true; player.auto = null; player.vel.set(0, 0); const top = finds.basinG.position.y + finds.basinTop;
     const done = () => { player.locked = false; w.bend = 0; if (rig) rig.hands = null; this.active = null; };
     this.active = { kind: 'wash', label: 'at the basin', exitText: 'Step back', update: (dt, input) => {
-      t += dt; w.speed = 0; w.setMode('idle'); player.yaw = dampAngle(player.yaw, f, 7, dt); player.pos.x = damp(player.pos.x, q.at.x, 5, dt); player.pos.z = damp(player.pos.z, q.at.z, 5, dt);
+      t += dt; if (t > 0.12 && (input.hit('e') || input.hit('escape'))) leave = true; w.speed = 0; w.setMode('idle'); player.yaw = dampAngle(player.yaw, f, 7, dt); player.pos.x = damp(player.pos.x, q.at.x, 5, dt); player.pos.z = damp(player.pos.z, q.at.z, 5, dt);
       const c = 2.3, u = (t - 0.5) % c / c, k = t < 0.5 ? 0 : u < 0.32 ? 0 : u < 0.58 ? (u - 0.32) / 0.26 : u < 0.84 ? 1 : 1 - (u - 0.84) / 0.16, e = k * k * (3 - 2 * k), y = (top - 0.03) * (1 - e) + (player.pos.y + 1.5) * e, z = 0.66 - 0.44 * e, rub = k === 1 ? 0.018 * Math.sin(t * 21) : 0, H = (s) => ({ p: new THREE.Vector3(player.pos.x + fx * z + fz * 0.06 * s, y + rub * s, player.pos.z + fz * z - fx * 0.06 * s), pole: new THREE.Vector3(fz * s, -0.9, -fx * s), w: Math.min(1, t * 2.5), curl: 0.5 });
       if (rig?.ok) rig.hands = { L: H(1), R: H(-1) }; w.bend = 0.62 * (1 - e) * Math.min(1, t * 2);
       if (u < 0.3 && t > 0.5 && !wet) { wet = true; n++; audio?.fx?.('splash', { vol: 0.16, rate: 1.25 }); kick?.burst?.('water', player.pos.x + fx * 0.62, top + 0.02, player.pos.z + fz * 0.62, -fx, -fz, 0.5, 0.25); } if (u > 0.6 && wet) { wet = false; audio?.fx?.('water', { vol: 0.14, rate: 1.1 }); kick?.burst?.('water', player.pos.x + fx * 0.24, player.pos.y + 1.45, player.pos.z + fz * 0.24, fx, fz, 0.4, 0.15); if (n === 1) this.toast(ice ? 'You break the ice with your knuckles. It wakes you to the bone.' : 'Cold as the hill it came out of.', 3); }
-      if ((n >= 2 && u > 0.97) || (t > 0.6 && (input.hit('e') || input.hit('escape')))) done();
+      if ((n >= 2 && u > 0.97) || (t > 0.6 && leave)) done();
     } };
   }
   // the macaw: an arm held out, and by and by a pound of blue and gold on it
@@ -559,7 +559,7 @@ export class Activities {
     this.active = { kind: 'parrot', resting: true, label: 'with an arm held out', exitText: 'Let it go', get phase() { return phase; }, update: (dt, input) => {
       t += dt; w.speed = 0; w.setMode('idle'); player.yaw = dampAngle(player.yaw, out, 2.5, dt); k = damp(k, phase === 'go' ? 0 : 1, phase === 'go' ? 3 : 4, dt); const f = player.yaw, fx = Math.sin(f), fz = Math.cos(f), dip = phase === 'on' ? 0.05 * Math.exp(-t * 3) * Math.cos(t * 13) + 0.03 : 0; if (rig?.ok) rig.hands = { R: { p: new THREE.Vector3(player.pos.x + fx * 0.36 - fz * 0.42, player.pos.y + 1.24 - dip + 0.01 * Math.sin(this.app.env.elapsed * 1.4), player.pos.z + fz * 0.36 + fx * 0.42), pole: new THREE.Vector3(-fz, -0.55, fx), w: k, curl: 1.3 } };
       if (phase === 'wait' && b.state === 'perch' && b.at === at) { phase = 'on'; t = 0; this.toast('Heavier than it looks. It turns its head and considers you.', 3.5); }
-      if (phase === 'on' && (t > 26 || (t > 1 && (input.hit('e') || input.hit('escape')))) || (phase === 'wait' && t > 1 && input.hit('e'))) { if (b.at === at) b.go(home, { rounds: 1 }); else b.to = home; phase = 'go'; t = 0; }
+      if (phase === 'on' && (t > 26 || (t > 1 && this.active.leave)) || (phase === 'wait' && t > 1 && this.active.leave)) { if (b.at === at) b.go(home, { rounds: 1 }); else b.to = home; phase = 'go'; t = 0; }
       if (phase === 'wait' && t > 34) { phase = 'go'; t = 0; } if (phase === 'go' && t > 0.9 && b.state !== 'off') done();
     } };
   }
@@ -602,7 +602,7 @@ export class Activities {
           shot.pos.copy(spot).addScaledVector(side, 0.35).addScaledVector(fwd, 3.0); shot.pos.y = spot.y + 1.6;
           shot.look.copy(spot).addScaledVector(side, -0.45); shot.look.y = spot.y + 1.3;
           if (t > 0.5 && !cam.shot) cam.setShot(shot);
-          const leave = input.hit('e') || input.hit('escape') || ['w', 'a', 's', 'd'].some((k) => input.down(k));
+          const leave = this.active.leave || ['w', 'a', 's', 'd'].some((k) => input.down(k));
           if (leave && t > 1.0) { phase = 'out'; t = 0; rig.stop(0.6); cam.clearShot(); }
         } else if (phase === 'out' && t > 0.6) {
           a.wait = 4 + Math.random() * 8; a.petted = false;
@@ -713,7 +713,7 @@ export class Activities {
             else if (clip === 'liePose' && lieT > stretched + 7) { rig.play('lieIdle', { fade: 1.6 }); clip = 'lieIdle'; }
             else if (clip === 'lieIdle' && lieT > 34) { rig.play('sleep', { fade: 2.4 }); clip = 'sleep'; this.toast('He dozes off in the warm grass…', 3.5); }
           }
-          const leave = this.active.getUp || input.hit('e') || input.hit('escape') || ['w', 'a', 's', 'd'].some((k) => input.down(k));
+          const leave = this.active.getUp || this.active.leave || ['w', 'a', 's', 'd'].some((k) => input.down(k));
           if (leave && t > 1.2) {
             phase = 'up'; t = 0; w.setMode('idle'); cam.clearShot(); env.timeScale = this.app.panels?.settings.timeSpeed ?? 1; if (this.app.grass) this.app.grass.pushOverride = null;
             slept = clip === 'sleep'; rig?.stop(0.7);
@@ -758,7 +758,7 @@ export class Activities {
           if (rig && !clip && t > 0.8) { rig.play('lieIdle', { fade: 1.0 }); clip = 'lieIdle'; }
           else if (rig && clip === 'lieIdle' && t > 3.2) { rig.play('sleep', { fade: 2.0 }); clip = 'sleep'; }
           if (t > 5.4) { phase = 'night'; t = 0; this.ui.fade.classList.add('on'); }
-          const leave = input.hit('e') || input.hit('escape') || ['w', 'a', 's', 'd'].some((k) => input.down(k));
+          const leave = this.active.leave || ['w', 'a', 's', 'd'].some((k) => input.down(k));
           if (leave && t > 1.0 && phase === 'lie') getUp();
         } else if (phase === 'night') {
           player.pos.copy(bed);
@@ -777,7 +777,7 @@ export class Activities {
         } else if (phase === 'wake') {
           player.pos.copy(bed);
           if (rig && clip === 'sleep' && t > 1.4 && rig.has('liePose')) { rig.play('liePose', { fade: 1.4 }); clip = 'liePose'; }
-          if (t > (rig ? 4.4 : 1.6) || (t > 1 && (input.hit('e') || ['w', 'a', 's', 'd'].some((k) => input.down(k))))) getUp();
+          if (t > (rig ? 4.4 : 1.6) || (t > 1 && (this.active.leave || ['w', 'a', 's', 'd'].some((k) => input.down(k))))) getUp();
         } else if (phase === 'up') {
           // swing his legs out and stand up beside the bed
           const k = clamp((t - 0.5) / 0.9, 0, 1), e = k * k * (3 - 2 * k);
@@ -905,7 +905,7 @@ export class Activities {
           const a = sp.pan.amp * (sp.pan.swing ? 0.5 - 0.5 * Math.cos(ph) : Math.sin(ph) * Math.min(1, t / 3)), c = Math.cos(a), s = Math.sin(a);
           shot.look.set(sp.shot.pos.x + aim.x * c + aim.z * s, sp.shot.pos.y + aim.y, sp.shot.pos.z - aim.x * s + aim.z * c);
         }
-        if (t > 1 && (input.hit('e') || input.hit('escape') || ['w', 'a', 's', 'd'].some((k) => input.down(k)))) {
+        if (t > 1 && (this.active.leave || ['w', 'a', 's', 'd'].some((k) => input.down(k)))) {
           cam.clearShot(); player.locked = false; this.active = null; this.showPrompt(null); sp.onEnd?.();
         }
       },
@@ -949,7 +949,9 @@ export class Activities {
     // free-shaking blossom trees settle back
     if (this.app.shakingTrees) for (const t of this.app.shakingTrees) { t.shakeT = Math.max(0, t.shakeT - dt * 0.9); t.setShake(t.shakeT); if (t.shakeT <= 0) this.app.shakingTrees.delete(t); }
     if (this.active) {
-      this.active.update(dt, input);
+      // a press to leave is kept from the moment he begins, so it is never lost while he is still sitting down or climbing in
+      const now = this.active; now.age = (now.age || 0) + dt; if (now.age > 0.12 && (input.hit('e') || input.hit('escape'))) now.leave = true;
+      now.update(dt, input);
       if (this.active && this.active.exitText && !this.ui.prompt.classList.contains('show')) this.showPrompt(this.active.exitText);
       return;
     }

@@ -50,7 +50,7 @@ const r = await page.evaluate(async ({ LIMIT, SCALE, MAPS }) => {
     await new Promise((r) => setTimeout(r, 0));
   }
   // ---- 2. random walks about every building, with rays at knee and chest height along his way against what can be seen
-  const THREE = a.THREE, V = THREE.Vector3, ray = new THREE.Raycaster(), solid = [], skip = /grass|flower|leaf|leaves|foliage|canopy|smoke|glass|flame|glow|plume|fern|water|cloth|curtain|rope|vine|beam|halo|ivy|sail|steam|dust|web|petal|reed|cattail|willow|card|plants|door|LD_|mixamo/i;
+  const THREE = a.THREE, V = THREE.Vector3, ray = new THREE.Raycaster(), solid = [], skip = /grass|flower|leaf|leaves|foliage|canopy|smoke|glass|flame|glow|plume|fern|water|cloth|curtain|rope|vine|beam|halo|ivy|sail|steam|dust|web|petal|reed|cattail|willow|card|plants|door|LD_|mixamo|one-shadow/i;
   a.scene.updateMatrixWorld(true);
   a.scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.geometry?.attributes.position) return;

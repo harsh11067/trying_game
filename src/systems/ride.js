@@ -41,10 +41,10 @@ export function ride(A, a) {
   const drawReins = (on) => { for (const [i, s] of [[0, 1], [1, -1]]) { const r = reins[i], b = rig?.ok && rig.rt.bones[s > 0 ? 'handL' : 'handR'], m = on && b && mouth(s, hand); r.visible = !!m; if (!m) continue; b.getWorldPosition(r.position); const l = r.position.distanceTo(m); r.scale.set(1, l, 1); r.quaternion.copy(q.setFromUnitVectors(UP, m.clone().sub(r.position).divideScalar(l))); } };
   const done = () => { a.ridden = null; a.state = 'idle'; a.t = 0; a.wait = 22; a.petted = false; a.hurry = false; w.root.rotation.x = 0; w.rideK = w.rideG = 0; if (rig) rig.hands = null; drawReins(false); player.locked = false; w.setMode('idle'); A.active = null; A.showPrompt(null); };
   A.showPrompt?.(null);
-  A.active = {
+  let leave = false; A.active = {
     kind: 'ride', label: 'riding', exitText: 'Get down', get phase() { return phase; }, get moving() { return a.speed > 0.4; }, get speed() { return a.speed; }, horse: a,
     update: (dt, input) => {
-      t += dt; axes(); const gait = clamp((a.speed - 1.6) / 3.4, 0, 1);
+      t += dt; if (t > 0.12 && (input.hit('e') || input.hit('escape'))) leave = true; axes(); const gait = clamp((a.speed - 1.6) / 3.4, 0, 1);
       if (phase === 'up' || phase === 'down') {      // a hand in the mane, a spring, the leg over
         const up = phase === 'up', k = Math.min(1, t / (up ? 1.15 : 1.0)), e = k * k * (3 - 2 * k), s = seat(dt); R.want = R.turn = 0; const foot = a.pos.clone().addScaledVector(sd, side * 0.78).addScaledVector(fw, 0.1); foot.y = app.terrain.height(foot.x, foot.z); const g = up ? from : foot, n = up ? e : 1 - e;
         P.lerpVectors(g, s, n); P.y += Math.sin(Math.PI * n) * 0.34; player.yaw = up ? y0 + Math.atan2(Math.sin(a.yaw - y0), Math.cos(a.yaw - y0)) * Math.min(1, k * 1.6) : a.yaw; w.setMode(n > 0.34 ? 'ride' : up && k > 0.05 ? 'idle' : 'idle'); w.root.rotation.x = 0.34 * Math.sin(Math.PI * n); hands(Math.min(1, n * 1.6)); drawReins(n > 0.8);
@@ -56,7 +56,7 @@ export function ride(A, a) {
       else { R.want = R.turn = 0; w.rideY = damp(w.rideY || 0, Math.sin(t * 0.3) * 0.5, 1.5, dt); idle += dt; R.graze = idle > 14 && idle % 40 < 26; }      // (left standing it puts its head down)
       if (R.held && any && !A.balked) { A.balked = true; A.toast('It will not go that way.', 2.5); setTimeout(() => (A.balked = false), 9000); }
       const s = seat(dt); P.copy(s); player.yaw = a.yaw; w.setMode('ride'); w.rideP = a.gait.phase * 12.566; w.rideK = Math.min(1, a.speed / 1.2) * (1 + gait * 0.8); w.rideG = gait; lean = damp(lean, (a.spin || 0) * a.speed * 0.045, 4, dt); w.root.rotation.x = a.lean * 0.6; w.root.rotation.z = -lean; hands(1); drawReins(true);
-      if (phase === 'on' && t > 0.6 && (input.hit('e') || input.hit('escape'))) phase = 'stop'; if (phase === 'stop' && a.speed < 0.25) { phase = 'down'; t = 0; w.root.rotation.z = 0; }
+      if (phase === 'on' && t > 0.6 && leave) phase = 'stop'; if (phase === 'stop' && a.speed < 0.25) { phase = 'down'; t = 0; w.root.rotation.z = 0; }
     },
   };
 }

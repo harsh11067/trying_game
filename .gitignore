@@ -14,6 +14,8 @@ third_party/
 .claude/
 skills-lock.json
 work/*
+!work/film/
+!work/film/**
 !work/*.mjs
 !work/*.py
 !work/*.md

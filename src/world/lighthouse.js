@@ -692,7 +692,10 @@ export class Lighthouse {
       const dir = camPos.clone().sub(wp); const dist = dir.length(); dir.normalize();
       const a = this.lensAng + this.yaw, bx = Math.cos(a), bz = -Math.sin(a);      // the +x beam in world
       const k = Math.pow(Math.max(0, Math.abs(dir.x * bx + dir.z * bz)), 24);
-      const sz = (2.5 + 9 * k) * Math.max(1, dist / 120);
+      // from the gallery itself a beam going by is light on the far water, not a fog over the lens
+      const unit = (v) => Math.min(1, Math.max(0, v)), at = unit((Math.abs(dir.x * bx + dir.z * bz) - 0.55) / 0.35), close = 1 - unit((dist - 8) / 32);
+      this.beamMat.uniforms.uI.value *= 1 - close * at * at * (3 - 2 * at);
+      const sz = (2.5 + 9 * k) * Math.max(1, dist / 120) * (1 - 0.5 * close);
       this.glow.scale.set(sz, sz, 1);
       this.glow.material.opacity = lamp * (0.5 + 0.5 * k);
     }

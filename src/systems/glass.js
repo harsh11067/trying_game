@@ -19,7 +19,7 @@ export function telescope(A) {
   const places = [['The treehouse', at2(L.TREEHOUSE.x, L.TREEHOUSE.z, 9)], ['Mirror Lake', at2(10, -168, 0)], ['The lantern works', at2(L.FACTORY.x, L.FACTORY.z, 7)], ['Grandma’s house', at2(L.KHATA.x, L.KHATA.z, 3)], ['The ridge lookout', at2(L.HIKE.lookout.x, L.HIKE.lookout.z, 3)], ['The cattle barn', at2(L.BARN.x, L.BARN.z, 4)], ['The great cedar', at2(L.CEDAR_WOOD.x, L.CEDAR_WOOD.z, 26)], ['The islet', at2(L.ISLE.x, L.ISLE.z, 2)], ['The dock', at2(L.DOCK.x, L.DOCK.z - 8, 1)], ['The orchard', at2(-88, 82, 3)], ['The south cove', at2(L.COVE.x, L.COVE.z, 1)], ...L.CABINS.map((c) => [c.kind === 'farm' ? 'A farmhouse' : 'A hut', at2(c.x, c.z, 3)])];
   const list = ships?.inView(T.pivot) || []; let idx = -1, chase = null, t = 0, fov = 7, f = 9, blur = 0.6, hold = 0, said = null, dist = 400, closed = false, airWas = app.film?.airK;
   let yaw = T.yaw + lh.yaw, pitch = -0.02, vy = 0, vp = 0; const view = { yaw: cam.yaw, pitch: cam.pitch };
-  const shot = { pos: new V(), look: new V(), fov: 9 }, bearing = (p) => { tmp.subVectors(p, eye); return [Math.atan2(tmp.x, tmp.z), Math.atan2(tmp.y, Math.hypot(tmp.x, tmp.z))]; };
+  let leave = false; const shot = { pos: new V(), look: new V(), fov: 9 }, bearing = (p) => { tmp.subVectors(p, eye); return [Math.atan2(tmp.x, tmp.z), Math.atan2(tmp.y, Math.hypot(tmp.x, tmp.z))]; };
   const place = () => { eye.set(axis.x + Math.sin(yaw) * 2.98, eyeY, axis.z + Math.cos(yaw) * 2.98); }; place();
   const next = () => { if (!list.length) { A.toast('Only the sea, all the way to the haze. No sails today.', 4); return; } idx = (idx + 1) % list.length; chase = list[idx]; hold = 0; audio?.fx?.('pawl', { vol: 0.12, rate: 1.3 }); A.toast(ships.describe(chase, T.pivot, env.lampFactor > 0.35), 6); };
   player.locked = true; player.vel.set(0, 0); player.w.speed = 0; player.w.setMode('idle'); if (list.length) next();
@@ -28,7 +28,7 @@ export function telescope(A) {
   A.active = {
     kind: 'telescope', resting: true, label: 'at the telescope', holdShot: true, end, get aim() { return { yaw, pitch, fov: f, name: said, dist }; }, set aim(o) { if (o.yaw != null) yaw = o.yaw; if (o.pitch != null) pitch = o.pitch; if (o.fov) fov = o.fov; chase = null; }, places,
     update: (dt) => {
-      t += dt; if (t > 0.5 && (input.hit('e') || input.hit('escape'))) return end();
+      t += dt; if (t > 0.12 && (input.hit('e') || input.hit('escape'))) leave = true; if (leave && t > 0.5) return end();      // (a press while he is still bending to the eyepiece is kept)
       if (t < 0.42) { player.pos.lerp(T.stand, Math.min(1, dt * 8)); player.yaw += wrap(T.facing - player.yaw) * Math.min(1, dt * 8); return; } player.pos.copy(T.stand); player.yaw = T.facing;
       const key = (a, b) => (input.down(a) || input.down(b) ? 1 : 0), kx = key('a', 'arrowleft') - key('d', 'arrowright'), ky = key('w', 'arrowup') - key('s', 'arrowdown'), mx = input.mdx, my = input.mdy, fine = f / 50;
       if (input.hit(' ')) next(); if (kx || ky || Math.abs(mx) + Math.abs(my) > 1) chase = null;

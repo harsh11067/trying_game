@@ -112,6 +112,8 @@ export class Moves {
     if (activities.active?.kind?.startsWith('move')) activities.active = null;
     activities.showPrompt(null);
   }
+  // a press while he is still on his way down is kept, and he gets up as soon as he can
+  _pressedOut(input) { return ['escape', 'e', 'w', 'a', 's', 'd', 'arrowup', 'arrowdown'].some((k) => input.hit(k)); }
   _wantsOut(input) { return ['w', 'a', 's', 'd', 'arrowup', 'arrowdown'].some((k) => input.down(k)) || input.hit('escape') || input.hit('e'); }
 
   jump() {
@@ -122,20 +124,20 @@ export class Moves {
   // one-shots; the falls end on the ground and he gets back up (crouch to standing)
   oneShot(m) {
     const rig = this.rig;
-    let t = 0, phase = 'play', downT = 0;
+    let t = 0, phase = 'play', downT = 0, want = false;
     if (m.stick) rig.showStick(true);
     const up = () => {
       phase = 'up';
       rig.play('crouchToStand', { fade: 0.7, onEnd: () => { rig.stop(0.35); phase = 'done'; t = 0; } });
     };
     this._begin('move', m.label.toLowerCase(), (dt, input) => {
-      t += dt;
+      t += dt; want = this._pressedOut(input) || want;
       if (phase === 'play') {
         // walking off cancels anything but a fall
-        if (!m.fall && t > 0.3 && this._wantsOut(input)) { rig.stop(0.3); phase = 'done'; t = 0; }
+        if (!m.fall && t > 0.3 && (want || this._wantsOut(input))) { rig.stop(0.3); phase = 'done'; t = 0; }
       } else if (phase === 'down') {
         downT += dt;
-        if (downT > 1.4 || (downT > 0.4 && this._wantsOut(input))) up();
+        if (downT > 1.4 || (downT > 0.4 && (want || this._wantsOut(input)))) up();
       } else if (phase === 'done' && t > 0.3) this._end();
     });
     rig.play(m.clip, {
@@ -150,10 +152,10 @@ export class Moves {
 
   kneel() {
     const rig = this.rig;
-    let t = 0, phase = 'down';
+    let t = 0, phase = 'down', want = false;
     this._begin('move', 'kneeling', (dt, input) => {
-      t += dt;
-      if (phase === 'down' && t > 1.2 && this._wantsOut(input)) {
+      t += dt; want = this._pressedOut(input) || want;
+      if (phase === 'down' && t > 1.2 && (want || this._wantsOut(input))) {
         phase = 'up';
         rig.play('crouchToStand', { fade: 0.45, onEnd: () => { rig.stop(0.35); phase = 'done'; t = 0; } });
       } else if (phase === 'done' && t > 0.3) this._end();
@@ -168,9 +170,9 @@ export class Moves {
     const p = player.pos, yaw = player.yaw;
     const fwd = new V(Math.sin(yaw), 0, Math.cos(yaw)), side = new V(Math.cos(yaw), 0, -Math.sin(yaw));
     const shot = { pos: new V(), look: new V(), fov: 50 };
-    let t = 0, phase = 'down';
+    let t = 0, phase = 'down', want = false;
     this._begin('move-sit', 'sitting in the grass', (dt, input) => {
-      t += dt;
+      t += dt; want = this._pressedOut(input) || want;
       if (phase === 'down' || phase === 'sit') {
         // over his left shoulder, looking where he looks
         const drift = Math.sin(t * 0.04) * 0.4;
@@ -179,7 +181,7 @@ export class Moves {
         shot.look.copy(p).addScaledVector(fwd, 7); shot.look.y = p.y + 0.9;
         if (t > 1.2) { phase = 'sit'; env.timeScale = 8 * Math.max(1, this.app.panels?.settings.timeSpeed ?? 1); }
         if (grass) grass.pushOverride = { x: p.x + fwd.x * 0.25, z: p.z + fwd.z * 0.25, r: 0.85 * Math.min(1, t / 1.0) };
-        if (phase === 'sit' && this._wantsOut(input)) {
+        if (phase === 'sit' && (want || this._wantsOut(input))) {
           phase = 'up'; t = 0; cam.clearShot(); env.timeScale = this.app.panels?.settings.timeSpeed ?? 1;
           if (grass) grass.pushOverride = null;
           rig.play('crouchToStand', { fade: 0.7, onEnd: () => { rig.stop(0.35); phase = 'done'; t = 0; } });

@@ -73,7 +73,7 @@ export function sit(A, o) {
         A.gaze = { gazeYaw: gy, gazePitch: gp };
         if (o.after && !o.after.done && t > o.after.t) { o.after.done = true; o.after.fn(); }
         o.each?.(dt, t);
-        if (leaveKeys(input) && t > 0.4) { phase = 'out'; t = 0; wait = clip ? 0.5 : 0; app.env.timeScale = 1; cam.clearShot(); birds?.setSeat(null); if (clip) rig.stop(0.6); A.gaze = {}; }
+        if ((A.active?.leave || leaveKeys(input)) && t > 0.4) { phase = 'out'; t = 0; wait = clip ? 0.5 : 0; app.env.timeScale = 1; cam.clearShot(); birds?.setSeat(null); if (clip) rig.stop(0.6); A.gaze = {}; }
         return;
       }
       if (!dangle && lapW) lap(0);

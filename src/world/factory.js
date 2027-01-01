@@ -57,6 +57,10 @@ export class Factory {
       const i = clamp(Math.floor((L - (HZ + WT + 0.08)) / 0.36), 0, 3);
       return this.floorY - 0.02 - 0.28 * i;
     }, 'steps');
+    // the steps are solid stone from the side too, and so is the base under the sill (each cheek stops a little short of its tread's edge, out of a climber's way)
+    { const cx = (DOOR.x0 + DOOR.x1) / 2, hw = (DOOR.x1 - DOOR.x0) / 2 + 0.36, f = this.floorY, z0 = HZ + WT;
+      box(cx, HZ + WT / 2, hw, 0.1, 'sill', -1e9, f - 0.3);
+      for (const s of [-1, 1]) for (const [a, b, y] of [[z0 - 0.1, z0 + 0.14, 0.1], [z0 + 0.14, z0 + 0.5, 0.38], [z0 + 0.5, z0 + 0.86, 0.66]]) box(cx + s * hw, (a + b) / 2, 0.04, (b - a) / 2, 'sill', -1e9, f - y); }
     // where things happen
     this.spots = {
       lever: W(5.0, -1.25), leverFacing: Math.PI,
@@ -267,11 +271,27 @@ export class Factory {
     // the foot of the brick wall stands behind the stone base and shows in its joints: there it is lime mortar, not red brick
     for (const o of [...(pieces.get('Walls') || [])]) {
       if (o.material.userData.key !== 'Brick') continue; const g = o.geometry, P = g.attributes.position, ix = g.index.array, M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), wall = [], bed = [];
-      for (let i = 0; i < ix.length; i += 3) { let lo = 9, hi = -9, x = 0, z = 0; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, ix[i + k]).applyMatrix4(M); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); x += v.x / 3; z += v.z / 3; } (hi < 0.6 && (Math.abs(x) > 9.2 || Math.abs(z) > 6.2) ? bed : wall).push(ix[i], ix[i + 1], ix[i + 2]); }
+      for (let i = 0; i < ix.length; i += 3) { let lo = 9, hi = -9, x = 0, z = 0; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(P, ix[i + k]).applyMatrix4(M); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); x += v.x / 3; z += v.z / 3; } if (hi < 0.75 && hi > 0.004 && z > 5.9 && x > DOOR.x0 && x < DOOR.x1) continue; (hi < 0.6 && (Math.abs(x) > 9.2 || Math.abs(z) > 6.2) ? bed : wall).push(ix[i], ix[i + 1], ix[i + 2]); }
       if (!bed.length) continue; const b = g.clone(); b.setIndex(bed); g.setIndex(wall); const m = new THREE.MeshStandardMaterial({ color: '#6f6a60', roughness: 0.95 }); m.name = 'Mortar'; m.userData.key = 'Grout';
       const q = new THREE.Mesh(b, m); q.name = 'YF_bed'; q.receiveShadow = true; q.position.copy(o.position); q.quaternion.copy(o.quaternion); q.scale.copy(o.scale); o.parent.add(q);
     }
-    const k = new Kit(); for (const x of [-3, 1]) k.rod('Copper', [x, 0, -5.6], [x, 3.1, -5.6], 0.036).put('Iron', lathe([[0.036, 0], [0.09, 0], [0.09, 0.02], [0.05, 0.03], [0.036, 0.05]], 20), x, 0, -5.6); k.bake(works, (key) => { const m = new THREE.MeshStandardMaterial(); m.name = 'drop-' + key; m.userData.key = key; return age(m, LOOKS[key], { local: true, ceil: 5.2 }); }, { name: 'YF_drop' });
+    // the stone base ran on across the doorway, knee high: it stops at the jambs, and the sill is level with the floor
+    for (const o of pieces.get('Walls') || []) {
+      if (o.material.userData.key === 'Brick') continue; const P = o.geometry.attributes.position, ix = o.geometry.index?.array; if (!ix) continue;
+      const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), back = M.clone().invert(), out = [], q = [0, 1, 2].map(() => new THREE.Vector3()), a = DOOR.x0 - 0.02, b = DOOR.x1 + 0.02, mid = (a + b) / 2; let cut = 0;
+      for (let i = 0; i < ix.length; i += 3) {
+        q.forEach((w, n) => w.fromBufferAttribute(P, ix[i + n]).applyMatrix4(M)); const inn = q.map((w) => w.x > a && w.x < b), n = inn.filter(Boolean).length;
+        if (!n || Math.min(q[0].z, q[1].z, q[2].z) < HZ - 0.1 || Math.max(q[0].y, q[1].y, q[2].y) > 0.75 || Math.max(q[0].y, q[1].y, q[2].y) < 0.004) { out.push(ix[i], ix[i + 1], ix[i + 2]); continue; }
+        cut++; const low = Math.min(q[0].y, q[1].y, q[2].y) < -0.004;
+        if (n === 3 && !low) continue;      // all of it in the opening and above the floor: gone
+        q.forEach((w, m) => { if (!inn[m]) return; if (n === 3) w.y = Math.min(w.y, -0.004); else w.x = w.x < mid ? a : b; w.applyMatrix4(back); P.setXYZ(ix[i + m], w.x, w.y, w.z); });
+        out.push(ix[i], ix[i + 1], ix[i + 2]);
+      }
+      if (cut) { o.geometry.setIndex(out); P.needsUpdate = true; o.geometry.computeBoundingSphere(); }
+    }
+    const k = new Kit(); for (const x of [-3, 1]) k.rod('Copper', [x, 0, -5.6], [x, 3.1, -5.6], 0.036).put('Iron', lathe([[0.036, 0], [0.09, 0], [0.09, 0.02], [0.05, 0.03], [0.036, 0.05]], 20), x, 0, -5.6);
+    k.put('Timber', new THREE.BoxGeometry(DOOR.x1 - DOOR.x0 - 0.02, 0.05, 0.3, 24, 1, 2), (DOOR.x0 + DOOR.x1) / 2, -0.004, HZ + 0.33);      // a worn threshold board
+    k.bake(works, (key) => { const m = new THREE.MeshStandardMaterial(); m.name = 'drop-' + key; m.userData.key = key; return age(m, LOOKS[key], { local: true, ceil: 5.2 }); }, { name: 'YF_drop' });
     this.boardsAt = [[0.32, 0.17], [1.72, 0.15], [2.32, 0.19], [2.98, 0.16]];
   }
   dryingBoards(props, mat) { for (const [x, a] of this.boardsAt || []) { const g = putPieces(props, 'HP_Board', mat, this.works.root); g.position.set(x, 0.005, -5.98 + 1.95 * Math.sin(a) + 0.04); g.rotation.set(-a, 0, Math.sin(x * 9) * 0.02); } }

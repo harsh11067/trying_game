@@ -188,7 +188,7 @@ export class Boats {
           // the camera swings in behind the stern when the mouse has been still a while
           idle = Math.abs(b.v) > 0.3 && performance.now() - input.lastMouse > 1800 ? Math.min(1, idle + dt * 0.5) : 0; if (idle) cam.yaw = dampAngle(cam.yaw, b.yaw + Math.PI, 0.9 * idle, dt);
           this.lt = (this.lt || 0) - dt; if (this.lt <= 0) { this.lt = 0.3; out = b.landing(); const s = out ? 'Step ashore' : 'Slip into the water'; if (A.active.exitText !== s) { A.active.exitText = s; A.showPrompt(s); } }
-          if ((input.hit('e') || input.hit('escape')) && t > 1.6) {
+          if (A.active.leave && t > 1.6) {
             out = b.landing(); dive = !out; if (!out) { const p = b.pt(1.25, 0); out = new THREE.Vector3(p.x, -0.6, p.z); }
             phase = 'out'; t = 0; b.out = null; start.copy(player.pos); A.showPrompt(null);
           }

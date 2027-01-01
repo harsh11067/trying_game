@@ -1,0 +1,6 @@
+// node film.mjs test dir [names|all] [w|v] [moments, e.g. 0.1,0.9]   stills of shots;   node film.mjs shoot dir [names|all] [w|v]   the real thing
+import { open, stills, shoot } from './lib.mjs'; import { SHOTS } from './shots.mjs'; import { STILLS } from './stillshots.mjs'; import fs from 'node:fs';
+const [mode, dir, names = 'all', kind = 'w', at = '0.15,0.85'] = process.argv.slice(2), v = kind === 'v', L = names === 'all' ? SHOTS : names.split(',').map((n) => (SHOTS.find((s) => s.name === n) || STILLS.find((s) => s.name === n)) || console.log('no shot', n)).filter(Boolean), small = mode === 'test'; fs.mkdirSync(dir, { recursive: true });
+const P = await open({ w: process.env.BIG ? (v ? 1080 : 1920) : small ? (v ? 540 : 960) : v ? 1080 : 1920, h: process.env.BIG ? (v ? 1620 : 1080) : small ? (v ? 960 : 540) : v ? 1920 : 1080, pr: small ? Number(process.env.PR || 1) : Number(process.env.PR || 1) });
+for (const s of L) { const t = Date.now(); try { if (small) { await stills(P, s, v, at.split(',').map(Number), (i) => `${dir}/${s.name}_${i}.jpg`); console.log(s.name, ((Date.now() - t) / 1000).toFixed(1)); } else if (!fs.existsSync(`${dir}/${s.name}.mp4`) || names !== 'all') await shoot(P, { ...s, dur: s.dur + 0.7 }, v, `${dir}/${s.name}`); } catch (e) { console.log('FAILED', s.name, String(e.message).slice(0, 500)); } }
+await P.close(); process.exit(0);
