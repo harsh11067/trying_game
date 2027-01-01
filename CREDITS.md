@@ -1,6 +1,6 @@
 # Credits
 
-Yūgure is a personal project, free to play (the store page may take donations). This file lists every third-party asset in it. The
+Yūgure is a personal project, free to play and non-commercial: no price, no donations. This file lists every third-party asset in it. The
 same list appears in the game: press **B** for About. The list lives in `src/data/credits.js`, so add
 an entry there and here whenever a new asset goes in.
 
